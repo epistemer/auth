@@ -3,6 +3,20 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-11-29: waiting on epistemer (docs only)
+
+- **Nothing landed.** This entry brings the log up to date with the neozp
+  board.
+- **Waiting on you:**
+  - the D9 audit's A1 and A2 (2026-11-28): `Follow` and `Accept` write the
+    store, yet interface.md calls them safe on a GET; the shop's OIDC
+    callback signs in on the GET. Defaults: a POST form behind each link,
+    and a same-origin POST bridge after the provider;
+  - `Message` gaining `Label` and `Client`, so notices say which device or
+    factor (messages' ADR 0004, F3). Default: yes, additive.
+- **Next:** once those are answered, one minor release for both. Confab's
+  iteration 3 (neozp roadmap I3) is what exercises the rest of auth.
+
 ## 2026-11-18: v0.3.0 (M8.5)
 
 - **Landed:** the tag `v0.3.0` on main (f14dcb8); `passkey`, `oidc` and

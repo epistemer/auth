@@ -77,6 +77,13 @@ type Message struct {
 	Code    string // for a code
 	Token   string // for a link or an invitation; the app builds the URL
 	Expires time.Time
+	// Label names the device or factor a notice is about (MsgNewDevice,
+	// MsgFactorAdded, MsgFactorRemoved), as Devices and Factors show it;
+	// "" for other kinds or when there is none (neozp D12).
+	Label string
+	// Client is the request that caused a notice, when auth knows it
+	// (WithClient); the zero Client otherwise.
+	Client Client
 }
 
 // Sender delivers messages. Auth sends nothing itself.

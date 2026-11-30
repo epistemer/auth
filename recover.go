@@ -52,17 +52,45 @@ func (a *Auth) resolve(ctx context.Context, login string, p Purpose) (*storepb.F
 }
 
 // Follow returns the flow an emailed link belongs to. Holding the link is
-// the proof. It spends nothing, so it is safe on a GET a mail scanner may
-// fetch first, and a second call returns the same flow. A wrong, spent,
-// cancelled or expired link is ErrBadCode (§5.3.6).
+// the proof. It spends nothing, and a second call returns the same flow,
+// but it writes the store: call it only in the POST of the form the link's
+// GET renders, never on the GET a mail scanner fetches (neozp D10). A
+// wrong, spent, cancelled or expired link is ErrBadCode (§5.3.6).
 func (a *Auth) Follow(ctx context.Context, link string) (Flow, error) {
 	return a.useLink(ctx, link, PurposeRecover, MethodEmailLink)
 }
 
 // Accept starts, or returns again, the flow of an invitation. Holding the
-// invitation is the only proof; Finish sets the password (§5.1.8).
+// invitation is the only proof; Finish sets the password (§5.1.8). Like
+// Follow, it belongs in a POST.
 func (a *Auth) Accept(ctx context.Context, invitation string) (Flow, error) {
 	return a.useLink(ctx, invitation, PurposeAccept, methodInvitation)
+}
+
+// checkLink reads a link and says why it can't be used: "" when it can.
+func checkLink(tx *bolt.Tx, lh []byte, p Purpose, now int64) (*storepb.Link, string, error) {
+	l := new(storepb.Link)
+	if err := store.Get(tx, store.Links, lh, l); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, "unknown", nil
+		}
+		return nil, "", err
+	}
+	added, err := passwordAdded(tx, UserID(l.UserId))
+	if err != nil {
+		return nil, "", err
+	}
+	switch {
+	case Purpose(l.Purpose) != p:
+		return nil, "unknown", nil
+	case l.Spent != 0:
+		return nil, "spent", nil
+	case now >= l.Expires:
+		return nil, "expired", nil
+	case added > l.Created:
+		return nil, "stale", nil
+	}
+	return l, "", nil
 }
 
 // useLink finds a link's flow and adds the link as its proof.
@@ -80,78 +108,66 @@ func (a *Auth) useLink(ctx context.Context, link string, p Purpose, method strin
 	var token string
 	var rec *storepb.Flow
 	bad := ""
-	err := a.db.Update(func(tx *bolt.Tx) error {
-		bad, token, rec = "", "", nil
-		now := a.now().UnixNano()
-		l := new(storepb.Link)
-		if err := store.Get(tx, store.Links, lh, l); err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				bad = "unknown"
-				return nil
-			}
-			return err
-		}
-		added, err := passwordAdded(tx, UserID(l.UserId))
-		if err != nil {
-			return err
-		}
-		switch {
-		case Purpose(l.Purpose) != p:
-			bad = "unknown"
-			return nil
-		case l.Spent != 0:
-			bad = "spent"
-			return nil
-		case now >= l.Expires:
-			bad = "expired"
-			return nil
-		case added > l.Created:
-			bad = "stale"
-			return nil
-		}
-		cur := new(storepb.Flow)
-		err = store.Get(tx, store.Flows, l.FlowHash, cur)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		live := err == nil && now < cur.Expires
-		used := live && slices.ContainsFunc(cur.Proofs, func(f *storepb.Factor) bool { return f.Method == method })
-		switch {
-		case live && string(cur.LinkHash) != string(lh):
-			bad = "cancelled" // a newer link replaced it
-			return nil
-		case used:
-			pt, err := secrets.OpenWith(key, l.FlowToken, lh)
-			if err != nil {
+	// A read first: a wrong link, the common case for a forged or guessed
+	// one, never takes the store's write lock (neozp D10).
+	err := a.db.View(func(tx *bolt.Tx) error {
+		var err error
+		_, bad, err = checkLink(tx, lh, p, a.now().UnixNano())
+		return err
+	})
+	if err == nil && bad == "" {
+		err = a.db.Update(func(tx *bolt.Tx) error {
+			bad, token, rec = "", "", nil
+			now := a.now().UnixNano()
+			l, why, err := checkLink(tx, lh, p, now)
+			if err != nil || why != "" {
+				bad = why
 				return err
 			}
-			token = string(pt)
-		default:
-			// The first use, or the flow ended unspent: a new token only
-			// the link's holder learns.
-			if !live {
-				cur = &storepb.Flow{Purpose: int32(p), UserId: l.UserId, LinkHash: lh, Created: now}
+			cur := new(storepb.Flow)
+			err = store.Get(tx, store.Flows, l.FlowHash, cur)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
 			}
-			if len(l.FlowHash) > 0 {
-				if err := store.Delete(tx, store.Flows, l.FlowHash); err != nil {
+			live := err == nil && now < cur.Expires
+			used := live && slices.ContainsFunc(cur.Proofs, func(f *storepb.Factor) bool { return f.Method == method })
+			switch {
+			case live && string(cur.LinkHash) != string(lh):
+				bad = "cancelled" // a newer link replaced it
+				return nil
+			case used:
+				pt, err := secrets.OpenWith(key, l.FlowToken, lh)
+				if err != nil {
 					return err
 				}
+				token = string(pt)
+			default:
+				// The first use, or the flow ended unspent: a new token only
+				// the link's holder learns.
+				if !live {
+					cur = &storepb.Flow{Purpose: int32(p), UserId: l.UserId, LinkHash: lh, Created: now}
+				}
+				if len(l.FlowHash) > 0 {
+					if err := store.Delete(tx, store.Flows, l.FlowHash); err != nil {
+						return err
+					}
+				}
+				t, h := secrets.NewToken()
+				sealed, err := secrets.SealWith(key, []byte(t), lh)
+				if err != nil {
+					return err
+				}
+				token, l.FlowHash, l.FlowToken = t, h, sealed
+				if err := store.Put(tx, store.Links, lh, l); err != nil {
+					return err
+				}
+				cur.Proofs = append(cur.Proofs, &storepb.Factor{Method: method, At: now, Channel: l.Channel})
 			}
-			t, h := secrets.NewToken()
-			sealed, err := secrets.SealWith(key, []byte(t), lh)
-			if err != nil {
-				return err
-			}
-			token, l.FlowHash, l.FlowToken = t, h, sealed
-			if err := store.Put(tx, store.Links, lh, l); err != nil {
-				return err
-			}
-			cur.Proofs = append(cur.Proofs, &storepb.Factor{Method: method, At: now, Channel: l.Channel})
-		}
-		cur.Expires = min(now+int64(a.cfg.AuthFlowLifetime()), l.Expires)
-		rec = cur
-		return store.Put(tx, store.Flows, l.FlowHash, cur)
-	})
+			cur.Expires = min(now+int64(a.cfg.AuthFlowLifetime()), l.Expires)
+			rec = cur
+			return store.Put(tx, store.Flows, l.FlowHash, cur)
+		})
+	}
 	if err != nil {
 		return Flow{}, err
 	}
@@ -336,7 +352,7 @@ func (a *Auth) finishPassword(ctx context.Context, hash []byte, rec *storepb.Flo
 		a.record(ctx, Event{Kind: "session.ended", User: u.ID, Session: SessionID(s), Reason: "password_changed"})
 	}
 	if replaced || Purpose(rec.Purpose) == PurposeRecover {
-		a.notify(ctx, u, MsgPasswordChanged)
+		a.notify(ctx, u, MsgPasswordChanged, "")
 	}
 	return Result{}, nil
 }

@@ -175,6 +175,8 @@ type Message struct {
 	Code    string    // for a code
 	Token   string    // for a link or an invitation; the app builds the URL
 	Expires time.Time
+	Label   string    // the device or factor a notice is about (A29)
+	Client  Client    // the request that caused a notice, when known (A29)
 }
 
 type Sender interface {
@@ -291,8 +293,8 @@ func (a *Auth) Enroll(ctx context.Context, s *Session, method string) (Flow, err
 func Device(token string) StartOption
 
 // Follow returns the flow an emailed link belongs to. Holding the link is
-// the proof. It changes nothing a second call wouldn't, so it is safe on a
-// GET that a mail scanner may fetch first.
+// the proof. It writes the store, so it runs only in the POST of the form
+// the link's GET renders, never on the GET a mail scanner fetches (A29).
 func (a *Auth) Follow(ctx context.Context, link string) (Flow, error)
 
 // Flow returns a flow's current state.
@@ -892,7 +894,12 @@ a `string` (D40).
 6. A link or an invitation carries a 256-bit token, stored as SHA-256. It is
    spent by the `Finish` of its flow, not by `Follow` or `Accept`, which may
    run more than once. They return the same `ErrBadCode` for a wrong, spent
-   and expired one.
+   and expired one. *(A29, neozp D10)* They write the store, so an app calls
+   them only in a POST: the link's GET renders a page with a POST form
+   holding the link in a hidden field, sent with `Cache-Control: no-store`
+   and `Referrer-Policy: no-referrer`, and writes nothing and sets no
+   cookie. A wrong, spent or expired link is found in a read transaction,
+   without taking the store's write lock.
 7. Codes and tokens are compared in constant time.
 
 ### 5.4 Authenticator apps and recovery codes
@@ -1094,8 +1101,10 @@ the OIDC section add their own.
    by itself.
 3. So every route that starts or continues a flow in a browser goes through
    `Load(auth.Cookie())`, the sign-in page included.
-4. The app must not change state on `GET`, `HEAD` or `OPTIONS`. `Follow` and
-   `Accept` are safe there (§5.3.6).
+4. The app must not change state on `GET`, `HEAD` or `OPTIONS` (neozp D9).
+   `Follow` and `Accept` belong in a POST (§5.3.6, A29). The one exception
+   is an OIDC callback, which finishes on its GET what the protocol
+   finishes there (§5.14, neozp D10).
 
 ### 5.10 Permissions
 
@@ -1212,6 +1221,12 @@ the OIDC section add their own.
     response, the challenge, a credential ID or a key.
 
 ### 5.14 OpenID Connect (A25)
+
+*(A29, neozp D10)* The callback is D9's one exception: it may finish on
+its GET what the protocol finishes there (the proof, `Link` for a new
+identity, a second factor, the session). The handler sets
+`Cache-Control: no-store` and `Referrer-Policy: no-referrer` before it
+proves anything.
 
 1. **Flow.** The authorization code flow with PKCE. `Challenge` makes
    `state`, `nonce` and the code verifier, 32 random bytes each, base64url
@@ -1351,8 +1366,9 @@ res, err := a.Finish(ctx, flow.Token) // new tokens; the session is now verified
 flow, err := a.Recover(ctx, login)
 _, err = a.Challenge(ctx, flow.Token, auth.MethodEmailLink) // the Sender builds the URL from Message.Token
 
-// Later, from the link. The GET shows a form; Follow spends nothing.
-flow, err = a.Follow(ctx, linkToken)
+// Later, from the link. Its GET renders a POST form holding the link and
+// writes nothing; the form's POST calls Follow (§5.3.6, A29).
+flow, err = a.Follow(ctx, r.PostFormValue("link"))
 // flow.Offers lists the user's second factor when they have one.
 
 // The POST sets the password. No session is made: the user signs in next.
@@ -1736,3 +1752,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A26 | 2026-11-17 | §5.14.7, §5.5.6, §4.9 | How the core keeps identities where A25 was silent (M8.1, [review 0025](reviews/0025-m8.1-core.md)). A flow holding an unlinked identity takes no other proof or `Challenge`, and an identity is kept only in a flow that still knows no one, checked again in the proof's transaction; a proof that finds either changed meanwhile is `ErrMethodUnavailable` and takes back its count. An unlinked proof takes back its count too: it names no one yet. `Link` takes only a `SignInWithout` flow that knows no one; an identity linked to someone meanwhile is `duplicate` and the flow starts again; a user the `Directory` doesn't know is `not_new`, a disabled one `ErrUserDisabled`. A result that names a user and an unlinked identity is the method's own failure. `Unlink` sends `MsgFactorRemoved` and records `identity.unlinked`; `Link` records `identity.linked` |
 | A27 | 2026-11-17 | §5.14.2, §5.14.5, §5.14.8 | How the OIDC module behaves where §5.14 was silent (M8.2, [review 0026](reviews/0026-m8.2-oidc.md)). A key-set fetch that fails is the method's own failure, also inside the ID token's verification. The key set is fetched when no held key verifies a token, at most once a minute whatever the outcome, and only a success replaces the keys; discovery and key fetches are shared by concurrent callers, and no caller's cancellation stops one. Tokens are compact JWS only; keys must be valid, `use` empty or `sig`. NumericDates may be fractional; an explicit `"azp": null` is refused; `auth_time` may not be in the future. An email over 254 bytes or with a control character is dropped, and an identity with no email has no verified address. Configured URLs need a host name with no space, and no fragment |
 | A28 | 2026-11-17 | §5.5.8, §5.5.9, §5.7.2, §5.1.9, §5.14.7, §5.14.12, A26 | From the security review of v0.3.0 ([review 0027](reviews/0027-m8.4-security.md)). A module's proof records the credential it used, and `Finish` refuses (`ErrNotReady`) a flow whose credential is no longer the user's; an authenticator app's proof needs the user still to have one. A proof on a flow that named no user when it was counted clears no counter. An identity's proof of one factor meets no `Within` and is no fresh proof for §5.1.9, as a device isn't; `Link` keeps the proof's own time. A code to a mailbox a proof already showed isn't offered as a second proof; `Link` refuses with `ErrCannotVerify`, storing nothing, a user the policy needs verified who would then have no second proof. §5.14.7's new-to-auth check sees live sessions, not ended ones, whose index by user goes when they end. A key set's unreadable keys are skipped; a failed fetch stays the answer until the next is due; a code past 4 KiB is `malformed`; http endpoints only beside an http issuer on localhost |
+| A29 | 2026-11-30 | §4.1, §5.3.6, §5.9.4, §5.14, §6.4 | neozp D10 and D12, decided by epistemer. `Follow` and `Accept` run only in a POST: a link's GET renders a POST form and writes nothing (D9 A1); a wrong, spent or expired link is found in a read transaction, without the write lock. An OIDC callback is D9's one exception and finishes on its GET, with `Cache-Control: no-store` and `Referrer-Policy: no-referrer` set first (D9 A2). `Message` gains `Label`, the device or factor a notice is about, and `Client`, the request that caused it (messages ADR 0004 F3); both are additive |

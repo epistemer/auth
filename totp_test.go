@@ -90,6 +90,9 @@ func TestEnrollTOTP(t *testing.T) {
 	if k.sentCount() != n+1 || k.lastMessage(t, saraMail).Kind != MsgFactorAdded {
 		t.Error("no MsgFactorAdded")
 	}
+	if m := k.lastMessage(t, saraMail); m.Label != "Authenticator app" {
+		t.Errorf("MsgFactorAdded's label %q", m.Label)
+	}
 	if fs, _ := k.Factors(k.ctx, "u1"); len(fs) != 1 || fs[0].Method != MethodTOTP {
 		t.Fatalf("Factors: %+v", fs)
 	}

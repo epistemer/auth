@@ -3,6 +3,18 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-11-30: A29, the D9 answers and Message's Label and Client
+
+- **Decided by epistemer** (neozp D10, D12): A1 strict at low severity, A2
+  as D9's one exception, `Message` gains `Label` and `Client`. No `Peek`.
+- **Landed:** A29 in interface.md (§4.1, §5.3.6, §5.9.4, §5.14, §6.4);
+  `useLink` reads before it writes; `notify` carries the label and the
+  client; tests for both fields; the shop's callback sets its headers
+  first; the skill.
+- **Next:** v0.4.0 (root only). messages' `authmessages` can then name
+  the device or factor in its notices.
+- **Waiting on you:** nothing.
+
 ## 2026-11-29: waiting on epistemer (docs only)
 
 - **Nothing landed.** This entry brings the log up to date with the neozp

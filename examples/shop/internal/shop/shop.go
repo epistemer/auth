@@ -493,8 +493,12 @@ func (s *Shop) oidcStart(w http.ResponseWriter, r *http.Request) {
 
 // oidcCallback proves the provider's redirect. An identity no user holds
 // signs up a new customer, linked to it; the email is used only when the
-// provider verified it, and only as the new user's own (§5.14.7).
+// provider verified it, and only as the new user's own (§5.14.7). It is
+// neozp D9's one exception: the protocol finishes on this GET (D10), so
+// nothing it answers may be cached or leak the code in a Referer.
 func (s *Shop) oidcCallback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	ctx := r.Context()
 	token, ok := s.flowFor(w, r, auth.PurposeSignIn)
 	if !ok {
@@ -505,7 +509,6 @@ func (s *Shop) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	if f.Unlinked != nil {
 		// A real shop shows its sign-up step here: terms, a name. A user
 		// made for an identity Link then refuses is removed again.

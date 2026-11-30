@@ -85,7 +85,7 @@ func (a *Auth) SetPassword(ctx context.Context, id UserID, pw string) error {
 		a.record(ctx, Event{Kind: "session.ended", User: id, Session: SessionID(s), Reason: "password_changed"})
 	}
 	if replaced {
-		a.notify(ctx, u, MsgPasswordChanged)
+		a.notify(ctx, u, MsgPasswordChanged, "")
 	}
 	return nil
 }
@@ -179,14 +179,14 @@ func (a *Auth) storePasswordTx(tx *bolt.Tx, id UserID, phc, rehashOf, keep strin
 
 // notify sends a notice to the user's email, or their phone when they have
 // no email. A failure is an event: the change it reports already happened.
-func (a *Auth) notify(ctx context.Context, u User, kind MessageKind) {
+func (a *Auth) notify(ctx context.Context, u User, kind MessageKind, label string) {
 	for _, ch := range []Channel{ChannelEmail, ChannelSMS} {
 		addr, err := a.address(ctx, u.ID, ch)
 		if err != nil || addr == "" {
 			continue
 		}
 		reason := ""
-		if err := a.sender.Send(ctx, Message{Kind: kind, Channel: ch, To: addr, User: u.ID}); err != nil {
+		if err := a.sender.Send(ctx, Message{Kind: kind, Channel: ch, To: addr, User: u.ID, Label: label, Client: clientFrom(ctx)}); err != nil {
 			reason = "send_failed"
 		}
 		a.record(ctx, Event{Kind: "message.sent", User: u.ID, Reason: reason})

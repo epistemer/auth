@@ -69,8 +69,8 @@ func TestRememberDevice(t *testing.T) {
 	if res.device == "" || res.Session.Device == "" || res.deviceExpires.IsZero() {
 		t.Fatalf("no device: %+v", res)
 	}
-	if m := k.lastMessage(t, saraMail); m.Kind != MsgNewDevice {
-		t.Errorf("last message %v", m.Kind)
+	if m := k.lastMessage(t, saraMail); m.Kind != MsgNewDevice || m.Label != "Sara's laptop" {
+		t.Errorf("last message %v, label %q", m.Kind, m.Label)
 	}
 	ds, _ := k.Devices(k.ctx, "u1")
 	if len(ds) != 1 || ds[0].Label != "Sara's laptop" || ds[0].ID != res.Session.Device || !ds[0].Expires.Equal(k.clock.now().Add(2160*time.Hour)) {

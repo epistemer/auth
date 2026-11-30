@@ -169,11 +169,14 @@ func TestFactors(t *testing.T) {
 		t.Errorf("a made-up ID: %v", err)
 	}
 	n := k.sentCount()
-	if err := k.RemoveFactor(ctx, s, phone); err != nil {
+	if err := k.RemoveFactor(WithClient(ctx, Client{UserAgent: "test-agent"}), s, phone); err != nil {
 		t.Fatal(err)
 	}
 	if k.sentCount() != n+1 || k.lastMessage(t, saraMail).Kind != MsgFactorRemoved {
 		t.Error("no MsgFactorRemoved")
+	}
+	if m := k.lastMessage(t, saraMail); m.Label != "phone" || m.Client.UserAgent != "test-agent" {
+		t.Errorf("MsgFactorRemoved's label %q, client %+v", m.Label, m.Client)
 	}
 	if fs, _ := k.Factors(k.ctx, "u1"); len(fs) != 1 || fs[0].Label != "tablet" {
 		t.Errorf("after RemoveFactor: %+v", fs)

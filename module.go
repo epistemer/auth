@@ -666,7 +666,7 @@ func countMethodTx(tx *bolt.Tx, user UserID, method string) (int, error) {
 // from the flow, which stays, and returns the refusal's reason, with a nil
 // error so the transaction commits that. It returns the recovery codes the
 // first factor brings.
-func (a *Auth) enrollModuleTx(tx *bolt.Tx, hash []byte, cur *storepb.Flow, o finishOptions) (codes []string, refused string, err error) {
+func (a *Auth) enrollModuleTx(tx *bolt.Tx, hash []byte, cur *storepb.Flow, o finishOptions, label *string) (codes []string, refused string, err error) {
 	method, user := cur.EnrollMethod, UserID(cur.UserId)
 	var c storepb.Credential
 	if len(cur.Pending) == 0 || proto.Unmarshal(cur.Pending, &c) != nil || c.Method != method || len(c.Key) == 0 {
@@ -704,6 +704,7 @@ func (a *Auth) enrollModuleTx(tx *bolt.Tx, hash []byte, cur *storepb.Flow, o fin
 		Method: method, Key: c.Key, Data: c.Data, Label: factorLabel(o, methodOwnLabel(method, &c)),
 		Added: now,
 	}
+	*label = stored.Label
 	if err := store.Put(tx, store.Credentials, credentialKey(user, method, c.Key), stored); err != nil {
 		return nil, "", err
 	}

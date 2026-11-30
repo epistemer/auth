@@ -867,6 +867,7 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 	var device, refresh, access string
 	var deviceExpires int64
 	var added bool
+	var deviceLabel string
 	err = a.db.Update(func(tx *bolt.Tx) error {
 		// The flow is spent here, in the transaction that makes the
 		// session: of two concurrent Finishes only one finds it.
@@ -875,7 +876,7 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 			return err
 		}
 		sess.Factors = proofs
-		device, deviceExpires, added = "", 0, false
+		device, deviceExpires, added, deviceLabel = "", 0, false, ""
 		// The device the flow used, if it still is one: its token is
 		// replaced now, and only now (§5.7.5). A session verified by it
 		// needs it still registered.
@@ -916,7 +917,7 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 			if err != nil {
 				return err
 			}
-			device, added, sess.DeviceId, deviceExpires = t, true, nd.Id, nd.Expires
+			device, added, sess.DeviceId, deviceExpires, deviceLabel = t, true, nd.Id, nd.Expires, nd.Label
 		}
 		if sess.Carrier == storepb.Carrier_CARRIER_BEARER {
 			if refresh, err = a.issueRefresh(tx, sess); err != nil {
@@ -955,7 +956,7 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 	a.record(ctx, Event{Kind: "session.created", User: u.ID, Session: SessionID(sess.Id), Reason: verifiedWord(sess.Verified)})
 	if added {
 		a.record(ctx, Event{Kind: "device.added", User: u.ID, Session: SessionID(sess.Id)})
-		a.notify(ctx, u, MsgNewDevice)
+		a.notify(ctx, u, MsgNewDevice, deviceLabel)
 	}
 	r := a.result(sess, token)
 	r.withDevice(device, deviceExpires)
@@ -1005,6 +1006,7 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 	var device, refresh, access string
 	var deviceExpires int64
 	var added bool
+	var deviceLabel string
 	err = a.db.Update(func(tx *bolt.Tx) error {
 		proofs, err := a.spend(tx, hash)
 		if err != nil {
@@ -1034,7 +1036,7 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 		sess.Generation++
 		sess.Factors = append(sess.Factors, proofs...)
 		sess.Claims = claims
-		device, deviceExpires, added = "", 0, false
+		device, deviceExpires, added, deviceLabel = "", 0, false, ""
 		// Registered only when this step-up itself proved a second
 		// method, and the session has no live device already.
 		cur, err := a.liveDevice(tx, sess.DeviceId, u.ID)
@@ -1046,7 +1048,7 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 			if err != nil {
 				return err
 			}
-			device, added, sess.DeviceId, deviceExpires = t, true, nd.Id, nd.Expires
+			device, added, sess.DeviceId, deviceExpires, deviceLabel = t, true, nd.Id, nd.Expires, nd.Label
 		}
 		// New tokens for the new privilege; the old refresh tokens end.
 		if sess.Carrier == storepb.Carrier_CARRIER_BEARER {
@@ -1075,7 +1077,7 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 	a.record(ctx, Event{Kind: "session.upgraded", User: u.ID, Session: SessionID(sess.Id), Reason: verifiedWord(sess.Verified)})
 	if added {
 		a.record(ctx, Event{Kind: "device.added", User: u.ID, Session: SessionID(sess.Id)})
-		a.notify(ctx, u, MsgNewDevice)
+		a.notify(ctx, u, MsgNewDevice, deviceLabel)
 	}
 	r := a.result(sess, token)
 	r.withDevice(device, deviceExpires)

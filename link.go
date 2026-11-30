@@ -267,8 +267,9 @@ func (a *Auth) Unlink(ctx context.Context, s *Session, identityID string) error 
 	}
 	key := append(store.Prefix([]byte(u.ID), []byte(method)), raw...)
 	var found, last bool
+	var label string
 	err = a.db.Update(func(tx *bolt.Tx) error {
-		found, last = false, false
+		found, last, label = false, false, ""
 		cur := new(storepb.Session)
 		if err := store.Get(tx, store.Sessions, []byte(sess.Id), cur); err != nil || !a.live(cur) || cur.Generation != sess.Generation {
 			if err == nil || errors.Is(err, store.ErrNotFound) {
@@ -299,6 +300,7 @@ func (a *Auth) Unlink(ctx context.Context, s *Session, identityID string) error 
 			last = true
 			return nil
 		}
+		label = credentialLabel(tx, key)
 		return a.deleteCredential(tx, u.ID, method, key)
 	})
 	switch {
@@ -313,6 +315,6 @@ func (a *Auth) Unlink(ctx context.Context, s *Session, identityID string) error 
 		return ErrMethodUnavailable
 	}
 	a.record(ctx, Event{Kind: "identity.unlinked", User: u.ID, Session: s.ID, Method: method})
-	a.notify(ctx, u, MsgFactorRemoved)
+	a.notify(ctx, u, MsgFactorRemoved, label)
 	return nil
 }

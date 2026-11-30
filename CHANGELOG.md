@@ -4,6 +4,27 @@ All notable changes to this module and its nested modules (`authschema`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [v0.4.0] - 2026-11-30
+
+Amendment A29, from neozp decisions D10 and D12 (epistemer, 2026-11-30).
+Only the root module is tagged; `authschema`, `passkey` and `oidc` stay at
+v0.3.0.
+
+### Added
+- `Message.Label`: the device or factor a notice is about (`MsgNewDevice`,
+  `MsgFactorAdded`, `MsgFactorRemoved`), as `Devices` and `Factors` show
+  it. `Message.Client`: the request that caused it, from `WithClient`.
+  Both are additive (messages ADR 0004 F3).
+
+### Changed
+- `Follow` and `Accept` (contract, D9 A1): they write the store, so they
+  belong in a POST. A link's GET renders a POST form holding the link and
+  writes nothing. A wrong, spent or expired link is now refused in a read
+  transaction, without the write lock.
+- An OIDC callback is D9's one exception (D9 A2): it may finish the
+  sign-in on its GET. The example shop sets `Cache-Control: no-store` and
+  `Referrer-Policy: no-referrer` before it proves anything.
+
 ## [v0.3.0] - 2026-11-17
 
 OpenID Connect: signing in with an identity provider, identities linked

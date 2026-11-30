@@ -262,7 +262,7 @@ func (a *Auth) changePassword(ctx context.Context, hash []byte, sess *storepb.Se
 	}
 	// Any password set from a session is a change: the first one too.
 	_ = replaced
-	a.notify(ctx, u, MsgPasswordChanged)
+	a.notify(ctx, u, MsgPasswordChanged, "")
 	return Result{Session: toSession(out)}, nil
 }
 
@@ -270,10 +270,10 @@ func (a *Auth) changePassword(ctx context.Context, hash []byte, sess *storepb.Se
 // in the same transaction, and sends MsgFactorAdded.
 func (a *Auth) addFactor(ctx context.Context, hash []byte, sess *storepb.Session, u User, o finishOptions) (Result, error) {
 	out := new(storepb.Session)
-	var method, refused string
+	var method, refused, label string
 	var codes []string
 	err := a.db.Update(func(tx *bolt.Tx) error {
-		codes, refused = nil, ""
+		codes, refused, label = nil, "", ""
 		if err := store.Get(tx, store.Sessions, []byte(sess.Id), out); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return errNoSession
@@ -293,7 +293,7 @@ func (a *Auth) addFactor(ctx context.Context, hash []byte, sess *storepb.Session
 		method = cur.EnrollMethod
 		if a.methods[method] != nil {
 			var err error
-			codes, refused, err = a.enrollModuleTx(tx, hash, cur, o)
+			codes, refused, err = a.enrollModuleTx(tx, hash, cur, o, &label)
 			return err
 		}
 		if _, err := a.spend(tx, hash); err != nil {
@@ -306,7 +306,8 @@ func (a *Auth) addFactor(ctx context.Context, hash []byte, sess *storepb.Session
 			if err != nil {
 				return err
 			}
-			if err := a.enrollTOTP(tx, cur, factorLabel(o, "Authenticator app")); err != nil {
+			label = factorLabel(o, "Authenticator app")
+			if err := a.enrollTOTP(tx, cur, label); err != nil {
 				return err
 			}
 			if len(before) == 0 {
@@ -344,7 +345,7 @@ func (a *Auth) addFactor(ctx context.Context, hash []byte, sess *storepb.Session
 		return Result{}, ErrBadCredentials
 	}
 	a.record(ctx, Event{Kind: "factor.added", User: u.ID, Session: SessionID(sess.Id), Method: method})
-	a.notify(ctx, u, MsgFactorAdded)
+	a.notify(ctx, u, MsgFactorAdded, label)
 	return Result{Session: toSession(out), RecoveryCodes: codes}, nil
 }
 
@@ -404,8 +405,9 @@ func (a *Auth) RemoveFactor(ctx context.Context, s *Session, factorID string) er
 	}
 	key := append(store.Prefix([]byte(u.ID), []byte(method)), raw...)
 	var found bool
+	var label string
 	err = a.db.Update(func(tx *bolt.Tx) error {
-		found = false
+		found, label = false, ""
 		// §5.1.9 again, on the state the removal is made on.
 		cur := new(storepb.Session)
 		if err := store.Get(tx, store.Sessions, []byte(sess.Id), cur); err != nil || !a.live(cur) || cur.Generation != sess.Generation {
@@ -421,6 +423,7 @@ func (a *Auth) RemoveFactor(ctx context.Context, s *Session, factorID string) er
 			return nil
 		}
 		found = true
+		label = credentialLabel(tx, key)
 		if err := a.deleteCredential(tx, u.ID, method, key); err != nil {
 			return err
 		}
@@ -441,8 +444,17 @@ func (a *Auth) RemoveFactor(ctx context.Context, s *Session, factorID string) er
 		return ErrMethodUnavailable
 	}
 	a.record(ctx, Event{Kind: "factor.removed", User: u.ID, Session: s.ID, Method: method})
-	a.notify(ctx, u, MsgFactorRemoved)
+	a.notify(ctx, u, MsgFactorRemoved, label)
 	return nil
+}
+
+// credentialLabel is a stored credential's label, or "".
+func credentialLabel(tx *bolt.Tx, key []byte) string {
+	var c storepb.Credential
+	if store.Get(tx, store.Credentials, key, &c) != nil {
+		return ""
+	}
+	return c.Label
 }
 
 // deleteCredential removes a credential and its key index, in tx.
@@ -515,7 +527,7 @@ func (a *Auth) ResetFactors(ctx context.Context, id UserID) error {
 	}
 	if n > 0 {
 		a.record(ctx, Event{Kind: "factor.removed", User: id, Reason: "reset"})
-		a.notify(ctx, u, MsgFactorRemoved)
+		a.notify(ctx, u, MsgFactorRemoved, "")
 	}
 	return nil
 }

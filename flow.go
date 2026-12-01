@@ -624,12 +624,46 @@ func (a *Auth) Flow(ctx context.Context, token string) (Flow, error) {
 	return a.flowOut(token, rec, v), nil
 }
 
+// bound refuses a request that isn't the session a StepUp or Enroll flow was
+// started from (§5.1.12): the flow's cookie is a secret, but it isn't a
+// session. Finish checks the same, and so do Challenge and Prove, so that
+// nobody else can add a proof to a flow only its own session can finish.
+//
+// An Enroll flow's proofs bring in a new credential (a code to a new
+// address, a provider's identity, a passkey), so whoever adds one must be the
+// session: no session is ErrNoSession, another is ErrFlowExpired. A StepUp
+// flow's proofs are the user's own factors, so another session is refused
+// and no session is left as it was (the contract tests of §7 prove a step-up
+// before the session is loaded). The other purposes start without a session
+// and are not bound.
+func (a *Auth) bound(ctx context.Context, rec *storepb.Flow) error {
+	p := Purpose(rec.Purpose)
+	if p != PurposeEnroll && p != PurposeStepUp {
+		return nil
+	}
+	cur, ok := From(ctx)
+	if !ok {
+		if p == PurposeEnroll {
+			return ErrNoSession
+		}
+		return nil
+	}
+	if string(cur.ID) != rec.SessionId {
+		a.record(ctx, Event{Kind: "session.refused", User: cur.User, Session: cur.ID, Reason: "other_session"})
+		return ErrFlowExpired
+	}
+	return nil
+}
+
 // Prove adds a proof to a flow. A wrong proof returns the flow as it was,
 // with the error.
 func (a *Auth) Prove(ctx context.Context, token string, p Proof) (Flow, error) {
 	hash := secrets.Hash(token)
 	rec, err := a.loadFlow(hash)
 	if err != nil {
+		return Flow{}, err
+	}
+	if err := a.bound(ctx, rec); err != nil {
 		return Flow{}, err
 	}
 	v, err := a.view(ctx, rec, nil)

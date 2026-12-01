@@ -858,8 +858,15 @@ a `string` (D40).
     finish it. `Flow.Write` keeps it in the cookie `__Host-flow` (`Secure`,
     `HttpOnly`, `SameSite=Lax`); an app keeps it in memory.
 12. A flow started from a session (`StepUp`, `Enroll`) is bound to that
-    session and can only be finished for it. A session remembers its
-    carrier, and `Finish` answers through the same one.
+    session and can only be finished for it. `Challenge` and `Prove` refuse
+    a request made by another session with `ErrFlowExpired`, as `Finish`
+    does, so another session can't add a proof (a code, a provider's
+    identity) to a flow it can't finish *(A30)*. An `Enroll` flow's proofs
+    bring in a new credential, so `Challenge` and `Prove` of one need the
+    session too (`ErrNoSession`); a `StepUp` flow's proofs are the user's own
+    factors, and a request with no session may still `Prove` one, as before.
+    `Finish` needs the session, and the flow dies with it. A session remembers its carrier, and `Finish` answers
+    through the same one.
 
 ### 5.2 Passwords
 
@@ -1753,3 +1760,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A27 | 2026-11-17 | §5.14.2, §5.14.5, §5.14.8 | How the OIDC module behaves where §5.14 was silent (M8.2, [review 0026](reviews/0026-m8.2-oidc.md)). A key-set fetch that fails is the method's own failure, also inside the ID token's verification. The key set is fetched when no held key verifies a token, at most once a minute whatever the outcome, and only a success replaces the keys; discovery and key fetches are shared by concurrent callers, and no caller's cancellation stops one. Tokens are compact JWS only; keys must be valid, `use` empty or `sig`. NumericDates may be fractional; an explicit `"azp": null` is refused; `auth_time` may not be in the future. An email over 254 bytes or with a control character is dropped, and an identity with no email has no verified address. Configured URLs need a host name with no space, and no fragment |
 | A28 | 2026-11-17 | §5.5.8, §5.5.9, §5.7.2, §5.1.9, §5.14.7, §5.14.12, A26 | From the security review of v0.3.0 ([review 0027](reviews/0027-m8.4-security.md)). A module's proof records the credential it used, and `Finish` refuses (`ErrNotReady`) a flow whose credential is no longer the user's; an authenticator app's proof needs the user still to have one. A proof on a flow that named no user when it was counted clears no counter. An identity's proof of one factor meets no `Within` and is no fresh proof for §5.1.9, as a device isn't; `Link` keeps the proof's own time. A code to a mailbox a proof already showed isn't offered as a second proof; `Link` refuses with `ErrCannotVerify`, storing nothing, a user the policy needs verified who would then have no second proof. §5.14.7's new-to-auth check sees live sessions, not ended ones, whose index by user goes when they end. A key set's unreadable keys are skipped; a failed fetch stays the answer until the next is due; a code past 4 KiB is `malformed`; http endpoints only beside an http issuer on localhost |
 | A29 | 2026-11-30 | §4.1, §5.3.6, §5.9.4, §5.14, §6.4 | neozp D10 and D12, decided by epistemer. `Follow` and `Accept` run only in a POST: a link's GET renders a POST form and writes nothing (D9 A1); a wrong, spent or expired link is found in a read transaction, without the write lock. An OIDC callback is D9's one exception and finishes on its GET, with `Cache-Control: no-store` and `Referrer-Policy: no-referrer` set first (D9 A2). `Message` gains `Label`, the device or factor a notice is about, and `Client`, the request that caused it (messages ADR 0004 F3); both are additive |
+| A30 | 2026-12-01 | §5.1.12 | Confab's F68, a clarification: the binding of a `StepUp` or `Enroll` flow to its session, which `Finish` already enforced, now holds for `Challenge` and `Prove` too: a request made by a session other than the flow's is `ErrFlowExpired`, and no proof is recorded. `Enroll`'s proofs bring in a new credential, so `Challenge` and `Prove` of an `Enroll` flow need the session as `Finish` does (`ErrNoSession`); a `StepUp` flow, whose proofs are the user's own factors, still takes one with no session, as the tests of §7 do. No exported name or signature changes |

@@ -3,6 +3,27 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-01: A30, an Enroll or StepUp flow is bound at Prove too (F68)
+
+- **Asked by you:** nothing; Confab's security review (F68) said an
+  enrolment's flow cookie isn't bound to the session that began it.
+- **Found:** `Finish` already refused another session or none, and the flow
+  died with its session (`view` needs it live), so the signed-out scenario of
+  the finding was already refused. `Prove` and `Challenge` only checked that
+  the flow's own session was live, so another live session could add a proof
+  to the flow.
+- **Decided for you:** A30, a clarification of §5.1.12 under ownership.md:
+  they refuse another session with `ErrFlowExpired`; an Enroll flow's
+  proofs bring in a credential, so they also need the session
+  (`ErrNoSession`), as `Finish` does. A StepUp flow still takes a proof with
+  no session, as the tests of §7 do (its proofs are the user's own factors).
+  The cross-model review (Gemini 4 Carbon High) asked for the session on
+  StepUp too; that would change what the §7 tests, and so callers, may rely
+  on, so it stays a Decision (default: keep).
+- **Landed:** `bound` in flow.go, two tests, v0.4.1.
+- **Waiting on you:** whether a StepUp `Prove` and `Challenge` should need a
+  session (default: no).
+
 ## 2026-11-30: A29, the D9 answers and Message's Label and Client
 
 - **Decided by epistemer** (neozp D10, D12): A1 strict at low severity, A2

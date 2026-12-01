@@ -4,6 +4,21 @@ All notable changes to this module and its nested modules (`authschema`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [v0.4.1] - 2026-12-01
+
+Amendment A30, a clarification found by Confab's F68. Only the root module
+is tagged.
+
+### Fixed
+- `Challenge` and `Prove` on a `StepUp` or `Enroll` flow refuse a request made
+  by a session other than the flow's (`ErrFlowExpired`), as `Finish` always
+  did (§5.1.12). Before, another live session holding the flow's cookie
+  could add a proof to the flow, such as a provider identity it then waited
+  for the enroller to finish. An `Enroll` flow's `Challenge` and `Prove` need
+  the session too (`ErrNoSession`), because its proofs bring in a new
+  credential; a `StepUp` flow still takes a proof with no session. No
+  exported name or signature changes.
+
 ## [v0.4.0] - 2026-11-30
 
 Amendment A29, from neozp decisions D10 and D12 (epistemer, 2026-11-30).

@@ -67,6 +67,9 @@ func (a *Auth) Challenge(ctx context.Context, token, method string) (Challenge, 
 	if err != nil {
 		return Challenge{}, err
 	}
+	if err := a.bound(ctx, rec); err != nil {
+		return Challenge{}, err
+	}
 	v, err := a.view(ctx, rec, nil)
 	if err != nil {
 		return Challenge{}, err

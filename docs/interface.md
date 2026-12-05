@@ -448,6 +448,14 @@ const (
 
 func Within(d time.Duration) Requirement // a proof made no longer ago than d
 
+// Resource names one thing a permission is about (A31): Kind is the app's
+// name for the sort of thing ("talk"), ID which one. auth keeps no data
+// about resources.
+type Resource struct {
+	Kind string
+	ID   string
+}
+
 func (a *Auth) Refresh(ctx context.Context, refresh string) (Result, error)
 func (a *Auth) Reissue(ctx context.Context, s *Session) (access string, err error)
 func (a *Auth) SignOut(ctx context.Context, w http.ResponseWriter) error
@@ -540,7 +548,13 @@ func RetryAfter(err error) (time.Duration, bool)
 // verified session unless level says otherwise.
 func Permission(key, text string, level ...auth.Level) *Perm
 
+// ScopedPermission declares a permission about one kind of resource (A31).
+// A group grants it as any other; CanOn and CheckOn also ask that the user
+// owns the resource, as the app's Owner func says.
+func ScopedPermission(key, text, kind string, level ...auth.Level) *Perm
+
 func (p *Perm) Key() string
+func (p *Perm) Kind() string // the kind of a ScopedPermission, else ""
 func (p *Perm) T(ctx context.Context, args ...any) string // an i18n.Ter: key "permission.<key>"
 func Permissions() []*Perm                                // every one declared
 
@@ -553,10 +567,25 @@ type Group struct {
 	Name string
 }
 
-func New(db *bbolt.DB) (*Access, error)
+// Owner says who owns a resource: the user, or "" when it has no owner or
+// doesn't exist. An error means the app couldn't tell (A31).
+type Owner func(ctx context.Context, kind, id string) (auth.UserID, error)
+
+type Option func(*Access)
+
+// WithOwner gives CanOn and CheckOn the app's answer to "who owns this".
+func WithOwner(o Owner) Option
+
+func New(db *bbolt.DB, opts ...Option) (*Access, error)
 
 func (ac *Access) Can(p *Perm) auth.Requirement
 func (ac *Access) Check(ctx context.Context, id auth.UserID, p *Perm) error
+
+// CanOn is Can for a thing, and CheckOn is Check for one (A31). Resource IDs
+// usually come from the request, so a handler asks with
+// a.Check(ctx, ac.CanOn(p, res)).
+func (ac *Access) CanOn(p *Perm, res auth.Resource) auth.Requirement
+func (ac *Access) CheckOn(ctx context.Context, id auth.UserID, p *Perm, res auth.Resource) error
 
 func (ac *Access) CreateGroup(ctx context.Context, name string) (Group, error)
 func (ac *Access) RenameGroup(ctx context.Context, id GroupID, name string) error
@@ -742,6 +771,14 @@ func New(cfg Config) (auth.Method, error)
 // Challenge of the flow it is proved on, a registration in an Enroll and
 // an assertion otherwise.
 func Response(credential []byte) auth.Proof
+
+// Script holds one file, ScriptName: the browser script that makes the
+// WebAuthn calls a page needs (A32). An app serves it and loads it with a
+// <script src>; a button or form opts in with data attributes that name the
+// app's own routes (§5.13.14).
+var Script fs.FS
+
+const ScriptName = "passkey.js"
 ```
 
 The core's additions are in §4.3 and §4.9.
@@ -815,6 +852,50 @@ func OIDC() *dsl.GroupDef
 What `Challenge` returns for a provider: `Method` is `oidc_<provider>`,
 `SentTo` and `Resend` are empty, and `Options` is the authorization URL,
 a `string` (D40).
+
+### 4.13 `auth/apikey` (A33)
+
+A nested module, `github.com/epistemer/auth/apikey`: API keys for partners, in
+the file auth uses.
+
+```go
+// Key is what the store knows of a key: never its secret.
+type Key struct {
+	ID       string // the public part; names the key to Revoke
+	Owner    auth.UserID
+	Name     string
+	Scopes   []string // permission keys
+	Created  time.Time
+	LastUsed time.Time // zero when never; a hint
+	Revoked  time.Time // zero while live
+}
+
+func (k Key) Allows(permission string) bool
+// Can admits the key for p: its scopes name p and its owner holds p now.
+// It refuses (ErrForbidden) a permission scoped to a resource, which it can't
+// judge: CanOn is for that, and asks that the owner also owns the resource.
+func (k Key) Can(ctx context.Context, ac *access.Access, p *access.Perm) error
+func (k Key) CanOn(ctx context.Context, ac *access.Access, p *access.Perm, res auth.Resource) error
+
+func New(db *bbolt.DB, opts ...Option) (*Store, error)
+func WithPrefix(prefix string) Option // 2 to 8 lower-case letters; default "key"
+func WithClock(now func() time.Time) Option
+
+// Create returns the key and the string a program sends, shown once.
+func (s *Store) Create(ctx context.Context, owner auth.UserID, name string, scopes []string) (Key, string, error)
+func (s *Store) Verify(ctx context.Context, presented string) (Key, error)
+func (s *Store) Used(ctx context.Context, k Key) error
+func (s *Store) Revoke(ctx context.Context, id string) error // any key: for an administrator
+func (s *Store) RevokeOwned(ctx context.Context, owner auth.UserID, id string) error // owner's key only
+func (s *Store) RevokeOwner(ctx context.Context, owner auth.UserID) (int, error)
+func (s *Store) List(ctx context.Context, owner auth.UserID) ([]Key, error) // an owner is required
+func (s *Store) ListAll(ctx context.Context) ([]Key, error)
+
+var ErrInvalid, ErrScope, ErrName, ErrNotFound // the errors people see
+```
+
+`auth/apikey/apikeytest` has `New(tb, opts...) (*Store, *Clock)`: a store
+over a temporary file and a clock a test moves.
 
 ## 5. Rules
 
@@ -1126,6 +1207,26 @@ the OIDC section add their own.
    `Stale` and never deleted by the package.
 6. `Require` answers `ErrNoSession` with 401 and the others with 403, through
    `WithReject` when the app set one.
+7. *(A31)* A `ScopedPermission` is about one kind of resource. `Can(p)` and
+   `Check` ask only that the user holds it. `CanOn(p, res)` and `CheckOn` ask
+   that, and that the app's `Owner` names the user as `res`'s owner. For a
+   permission that isn't scoped they are `Can` and `Check`: `res` isn't
+   asked about.
+8. *(A31)* A scoped check is exact. `ErrForbidden` when `Owner` names no one
+   or another user, when `res.ID` is empty or holds a zero byte, and for
+   `root`, which holds the permission and owns nothing; an `Owner` that
+   returns an error has that error returned as it is, so an outage is not a
+   refusal. auth stores no ownership: the app's `Owner` is the one source.
+9. *(A31)* `CanOn` and `CheckOn` panic when `p` is scoped to another kind than
+   `res.Kind` or when `New` was given no `WithOwner`, before anything else is
+   asked, so a mistake shows the first time a route runs, for any user. A
+   resource id is refused (`ErrForbidden`) when it is empty, longer than 256
+   bytes, not UTF-8 or holds a control character.
+10. *(A31)* The check is not a lock. `Owner` is asked once and the handler
+   then acts: it reads the id the way `Owner` did, and a write names the owner
+   in its own condition, so a talk handed to someone else in between isn't
+   overwritten. `Owner` answers `("", nil)` for an id it can't read or doesn't
+   know and returns an error only for an outage.
 
 ### 5.11 Events
 
@@ -1227,6 +1328,25 @@ the OIDC section add their own.
     refusal or a failure of its own. No event holds the
     response, the challenge, a credential ID or a key.
 
+14. *(A32)* `Script` is the page's half of §5.13: it makes the
+    three WebAuthn calls, with `fetch` and `navigator.credentials`, and writes
+    server text only with `textContent`. A button with `data-passkey-signin`
+    or `data-passkey-prove` holds `"<options url>|<prove url>"`, the app's
+    routes, which answer JSON to a POST with the session's cookies: the
+    options route `{"options": …}` (what `Challenge` returned), the prove
+    route `{"next": url}` or `{"error": text}` with a non-2xx status. A form
+    with `data-passkey-add` and `data-finish="<url>"` POSTs to its action,
+    which answers `{"options": …}` or `{"stale": true, "next": url}` when a
+    step-up is needed first, then to `data-finish` with the form's `label` as
+    `?label=`, which answers `{"recovery_codes": […]}` or `{"next": url}`.
+    A `[data-passkey-status]` inside the nearest `[data-passkey]` shows an
+    error. Every request carries `X-Passkey: 1`, which a cross-origin page can't
+    send without a CORS preflight, so a route may require it as its CSRF
+    check; every address, in a data attribute or an answer, must be an http(s)
+    address of the page's own origin, or the call stops with an error and
+    nothing is sent or followed; a second click or submit while a call is
+    under way does nothing. The file's opening comment holds this contract.
+
 ### 5.14 OpenID Connect (A25)
 
 *(A29, neozp D10)* The callback is D9's one exception: it may finish on
@@ -1313,6 +1433,40 @@ proves anything.
     `unlinked`, `malformed`. The engine adds `not_new` and §5.5's. No
     provider or library text, code, token or claim reaches an error, an
     event or a log.
+
+### 5.15 API keys (A33)
+
+1. A key is `<prefix>_<id>_<secret>`: `id` is 8 characters of lower-case
+   base32, public, and names the record; `secret` is 43 characters of
+   base64url, 256 random bits. The prefix is the app's (`WithPrefix`), so a
+   leaked key says whose it is.
+2. Only the SHA-256 of the secret is stored, in a protobuf record in the
+   top-level bucket `auth_apikey`. The key is returned by `Create`, once; no
+   method gives it back.
+3. `Verify` returns `ErrInvalid` for another prefix, a malformed key, an
+   unknown id, a wrong secret and a revoked key, alike. The hashes are
+   compared in constant time, and an unknown id costs the same comparison as
+   a wrong secret. A store that cannot answer returns its own error, which
+   is not `ErrInvalid`, so the app answers 503 and not 401.
+4. `Verify` writes nothing. `Used` records a use at most once a minute per
+   key; a failed write refuses nothing.
+5. A key is never stronger than its owner: `Key.Can(ctx, ac, p)` needs the
+   key's scopes to name `p` and the owner to hold `p` at that moment, so a
+   permission withdrawn from the owner leaves the key without it, and a
+   revoked key holds nothing.
+6. `Revoke` ends a key once (`ErrNotFound` for one gone, already ended or
+   with a malformed id); it takes no owner, so it is for code that has decided
+   the caller may end any key. `RevokeOwned` ends a key only if it is the
+   owner's, and answers `ErrNotFound` for another's. A revoked key stays in
+   `List` with its time. `RevokeOwner` ends every live key of a user, for when
+   the user is deleted or disabled. `List` and `RevokeOwner` refuse an empty
+   owner, so a request with no user can't list everyone's keys or end none by
+   mistake; `ListAll` is the administrator's.
+6a. A name or a scope is UTF-8 without a control character; a name is 1 to
+   100 bytes, a scope 1 to 200, and there are at most 64 scopes.
+7. A key is a bearer secret and reaches no route that takes a session. That
+   is the app's guard's rule (handlers' `authguard` admits a key on the
+   routes that name an API and on no other): the module knows no HTTP.
 
 ## 6. Examples
 
@@ -1719,8 +1873,11 @@ keys and a token endpoint), in `oidc`'s tests:
 - For passkeys (A21): attestation trust and metadata, AAGUID names, the
   signal API, related origins, conditional creation, extensions such as
   PRF, passkey-only accounts and security keys without UV.
-- Resource-scoped permissions; API keys for machine clients.
-- A breach-corpus lookup; drawing QR codes; delivering messages.
+- A breach-corpus lookup; delivering messages. (Drawing QR codes is ui's:
+  `components.QR`.)
+- Resource-scoped permissions and API keys came in A31 and A33; auth still
+  keeps no ownership data, and an API key has no expiry or rate limit of
+  its own.
 - Handlers, pages and a router integration.
 - Signing in by emailed link alone.
 - Moving another system's users over.
@@ -1761,3 +1918,6 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A28 | 2026-11-17 | §5.5.8, §5.5.9, §5.7.2, §5.1.9, §5.14.7, §5.14.12, A26 | From the security review of v0.3.0 ([review 0027](reviews/0027-m8.4-security.md)). A module's proof records the credential it used, and `Finish` refuses (`ErrNotReady`) a flow whose credential is no longer the user's; an authenticator app's proof needs the user still to have one. A proof on a flow that named no user when it was counted clears no counter. An identity's proof of one factor meets no `Within` and is no fresh proof for §5.1.9, as a device isn't; `Link` keeps the proof's own time. A code to a mailbox a proof already showed isn't offered as a second proof; `Link` refuses with `ErrCannotVerify`, storing nothing, a user the policy needs verified who would then have no second proof. §5.14.7's new-to-auth check sees live sessions, not ended ones, whose index by user goes when they end. A key set's unreadable keys are skipped; a failed fetch stays the answer until the next is due; a code past 4 KiB is `malformed`; http endpoints only beside an http issuer on localhost |
 | A29 | 2026-11-30 | §4.1, §5.3.6, §5.9.4, §5.14, §6.4 | neozp D10 and D12, decided by epistemer. `Follow` and `Accept` run only in a POST: a link's GET renders a POST form and writes nothing (D9 A1); a wrong, spent or expired link is found in a read transaction, without the write lock. An OIDC callback is D9's one exception and finishes on its GET, with `Cache-Control: no-store` and `Referrer-Policy: no-referrer` set first (D9 A2). `Message` gains `Label`, the device or factor a notice is about, and `Client`, the request that caused it (messages ADR 0004 F3); both are additive |
 | A30 | 2026-12-01 | §5.1.12 | Confab's F68, a clarification: the binding of a `StepUp` or `Enroll` flow to its session, which `Finish` already enforced, now holds for `Challenge` and `Prove` too: a request made by a session other than the flow's is `ErrFlowExpired`, and no proof is recorded. `Enroll`'s proofs bring in a new credential, so `Challenge` and `Prove` of an `Enroll` flow need the session as `Finish` does (`ErrNoSession`); a `StepUp` flow, whose proofs are the user's own factors, still takes one with no session, as the tests of §7 do. No exported name or signature changes |
+| A31 | 2026-12-02 | §4.4, §4.7, §5.10 | neozp D13, decided by epistemer (F47): permissions scoped to a resource. `auth.Resource{Kind, ID}`; `access.ScopedPermission` and `Perm.Kind`; `access.WithOwner` with an app-supplied `Owner` func, an option on `New`; `CanOn` and `CheckOn`, which ask that the user holds the permission and owns the resource. A permission declared without a scope is as before, and so are `Can` and `Check`. auth keeps no ownership data. Additive |
+| A32 | 2026-12-02 | §4.11, §5.13.14 | neozp D13 (F54): `auth/passkey` embeds the browser script, `passkey.Script` (an `fs.FS`) and `ScriptName`, with a documented data-attribute and JSON contract. Drawing a QR code for an authenticator app stays out of auth: it is ui's `components.QR`. Additive |
+| A33 | 2026-12-02 | §4.13, §5.15 | neozp D13 (F56): a nested module `auth/apikey`, API keys for partners in bbolt as protobuf records, with `Create`, `Verify`, `Used`, `Revoke`, `RevokeOwner`, `List`, `Key.Can` and `apikeytest`. A key is never stronger than its owner. The guard that admits a key on an API's routes is handlers' (`authguard`). Additive |

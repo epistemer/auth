@@ -53,7 +53,7 @@ jobs:
       - name: Run staticcheck
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
-          for m in . authschema passkey oidc examples/shop; do
+          for m in . authschema passkey oidc apikey examples/shop; do
             (cd "$m" && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
           done
 
@@ -61,7 +61,7 @@ jobs:
       - name: Check every go.mod is tidy
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.26.x'
         run: |
-          for m in . authschema passkey oidc examples/shop; do
+          for m in . authschema passkey oidc apikey examples/shop; do
             (cd "$m" && go mod tidy -diff)
           done
 
@@ -76,6 +76,7 @@ jobs:
           go generate ./...
           (cd passkey && go generate ./...)
           (cd oidc && go generate ./...)
+          (cd apikey && go generate ./...)
           git diff --exit-code -I '^//[[:space:]]+protoc[[:space:]]'
           untracked=$(git ls-files --others --exclude-standard)
           if [ -n "$untracked" ]; then
@@ -91,7 +92,7 @@ jobs:
       # generated settings, and the check that they satisfy auth.Config.
       - name: Test nested modules
         run: |
-          for m in authschema passkey oidc examples/shop; do
+          for m in authschema passkey oidc apikey examples/shop; do
             echo "== $m"
             (cd "$m" && go vet ./... && go test -race ./...)
           done

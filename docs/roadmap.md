@@ -150,3 +150,15 @@ locked on 2026-11-17.
 ## After v0.3.0
 
 - What interface §9 leaves out, as apps ask for it.
+
+### M9 — Scope, passkey script, API keys (v0.5.0)
+
+From Confab's I3 findings, decided by epistemer on 2026-12-02 (neozp D13).
+
+| ✓ | Item | Done when |
+|---|---|---|
+| ☑ | M9.1 `access.ScopedPermission`, `CanOn`, `CheckOn`, `WithOwner` (A31, [ADR 0010](adr/0010-resource-scope.md)) | The attack cases of a speaker's portal fail without the ownership check |
+| ☑ | M9.2 `passkey.Script` (A32) | The contract is in interface §5.13.14 and tested |
+| ☑ | M9.3 `auth/apikey` and `apikeytest` (A33, [ADR 0011](adr/0011-api-keys.md)) | A wrong, revoked or stronger-than-owner key is refused |
+| ☐ | M9.4 handlers' `authguard` admits a key (handlers' work, see status.md) | Confab deletes its own key code |
+

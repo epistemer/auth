@@ -202,6 +202,15 @@ type Requirement interface {
 	Check(ctx context.Context, s *Session) error
 }
 
+// Resource names one thing a permission is about: a talk, an invoice. Kind
+// is the app's name for the sort of thing ("talk"), ID which one. auth keeps
+// no data about resources; auth/access's CanOn and the app's Owner func are
+// where one is used (A31).
+type Resource struct {
+	Kind string
+	ID   string
+}
+
 // Level is how verified a session must be. A Level is a Requirement.
 type Level int
 

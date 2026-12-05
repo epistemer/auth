@@ -38,6 +38,7 @@ go get github.com/epistemer/auth
 go get github.com/epistemer/auth/authschema # the cfgx schema fragment, for the app's settings
 go get github.com/epistemer/auth/passkey    # passkeys, if the app offers them
 go get github.com/epistemer/auth/oidc       # sign-in with an OpenID Connect provider
+go get github.com/epistemer/auth/apikey     # API keys for partners
 ```
 
 Before `v1.0.0` the API may still change; [CHANGELOG.md](CHANGELOG.md) says
@@ -124,6 +125,21 @@ res, err := a.Finish(ctx, flow.Token)
 ```
 
 `passkey/passkeytest` is a software authenticator for an app's tests.
+`passkey.Script` is the page's half, an embedded script an app serves instead
+of writing the WebAuthn calls; its opening comment is the contract (data
+attributes, and the JSON the app's routes answer).
+
+### Permissions on one thing, and API keys
+
+A permission declared with `access.ScopedPermission("talk.edit", "Edit one's
+own talks", "talk")` is checked with `ac.CanOn(p, auth.Resource{Kind: "talk",
+ID: id})` or `ac.CheckOn`: the user must hold it **and** the app's `Owner`
+func (given to `access.New` by `WithOwner`) must name them as the owner.
+auth keeps no ownership data.
+
+`auth/apikey` keeps partners' keys: `Create` shows the key once,
+`Verify` checks one without writing, and `key.Can(ctx, ac, p)` admits it
+only for what its scopes name and its owner still holds.
 
 ### OpenID Connect
 
@@ -158,10 +174,10 @@ cover signing in, stepping up, recovery and permissions, and
 passkeys, a provider with sign-up, a step-up before payouts, and an
 end-to-end test.
 
-## What's not in v0.3
+## What's not in v0.5
 
-Permissions on single resources, API keys for machines, a breach-corpus
-lookup, drawing QR codes, handlers and pages, and signing in by emailed
+A breach-corpus lookup, drawing QR codes (ui's `components.QR`), an API key's
+expiry, handlers and pages, and signing in by emailed
 link alone. For passkeys: attestation trust, AAGUID names, related
 origins, conditional creation, extensions such as PRF. For providers:
 logout, calling the provider's APIs, the `amr` claim, dynamic client

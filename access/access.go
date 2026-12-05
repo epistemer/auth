@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/epistemer/errors"
 	"github.com/epistemer/i18n"
@@ -31,6 +32,7 @@ import (
 // Perm is a declared permission.
 type Perm struct {
 	key   string
+	kind  string // the kind of resource it is scoped to, or "" (A31)
 	level auth.Level
 	label i18n.TKer
 }
@@ -45,6 +47,21 @@ var (
 // permission.<key>. Declaring a key twice panics (§5.10.1). Declare
 // permissions in package-level variables.
 func Permission(key, text string, level ...auth.Level) *Perm {
+	return declare(key, "", text, level)
+}
+
+// ScopedPermission declares a permission that is about one kind of resource,
+// such as "talk": a group grants it as any other, and CanOn then asks that
+// the user also owns the resource named, as the app's Owner func (WithOwner)
+// says. Can and Check still ask only that the user holds it (A31).
+func ScopedPermission(key, text, kind string, level ...auth.Level) *Perm {
+	if kind == "" || strings.ContainsRune(kind, 0) {
+		panic("access: a scoped permission's kind is empty or holds a zero byte")
+	}
+	return declare(key, kind, text, level)
+}
+
+func declare(key, kind, text string, level []auth.Level) *Perm {
 	if key == "" || strings.ContainsRune(key, 0) {
 		panic("access: a permission key is empty or holds a zero byte")
 	}
@@ -56,7 +73,7 @@ func Permission(key, text string, level ...auth.Level) *Perm {
 	if declared[key] != nil {
 		panic(fmt.Sprintf("access: permission %q declared twice", key))
 	}
-	p := &Perm{key: key, level: auth.Verified, label: i18n.Key("permission."+key, text)}
+	p := &Perm{key: key, kind: kind, level: auth.Verified, label: i18n.Key("permission."+key, text)}
 	if len(level) == 1 {
 		p.level = level[0]
 	}
@@ -66,6 +83,9 @@ func Permission(key, text string, level ...auth.Level) *Perm {
 
 // Key returns the permission's key.
 func (p *Perm) Key() string { return p.key }
+
+// Kind is the kind of resource a ScopedPermission is about, or "" (A31).
+func (p *Perm) Kind() string { return p.kind }
 
 // T returns the permission's text in ctx's locale; "" for a handle that
 // wasn't declared.
@@ -119,19 +139,36 @@ var (
 	userGroupsB = []byte("user_groups") // <user>\x00<group> -> empty
 )
 
+// Owner says who owns a resource: the user, or "" when it has no owner or
+// doesn't exist. An error means the app couldn't tell, and is returned as it
+// is. auth keeps no ownership data: the app does (A31).
+type Owner func(ctx context.Context, kind, id string) (auth.UserID, error)
+
+// Option configures New.
+type Option func(*Access)
+
+// WithOwner gives CanOn and CheckOn the app's answer to "who owns this".
+func WithOwner(o Owner) Option { return func(ac *Access) { ac.owner = o } }
+
 // Access is the package's entry point. It is safe for concurrent use.
 type Access struct {
-	db  *bolt.DB
-	now func() time.Time
+	db    *bolt.DB
+	now   func() time.Time
+	owner Owner
 }
 
 // New returns an Access over db, the file auth uses, and makes the group
 // root if it isn't there.
-func New(db *bolt.DB) (*Access, error) {
+func New(db *bolt.DB, opts ...Option) (*Access, error) {
 	if db == nil {
 		return nil, errors.New("access: New needs a database")
 	}
 	ac := &Access{db: db, now: time.Now}
+	for _, o := range opts {
+		if o != nil {
+			o(ac)
+		}
+	}
 	err := db.Update(func(tx *bolt.Tx) error {
 		t, err := tx.CreateBucketIfNotExists(top)
 		if err != nil {
@@ -209,6 +246,105 @@ func (ac *Access) Can(p *Perm) auth.Requirement {
 	}
 	return requirement{ac, p}
 }
+
+// scopedRequirement is CanOn(p, res): everything Can asks, and that the user
+// owns res.
+type scopedRequirement struct {
+	requirement
+	res auth.Resource
+}
+
+func (r scopedRequirement) Check(ctx context.Context, s *auth.Session) error {
+	if s == nil {
+		return auth.ErrNoSession
+	}
+	if err := r.RequiredLevel().Check(ctx, s); err != nil {
+		return err
+	}
+	return r.ac.CheckOn(ctx, s.User, r.p, r.res)
+}
+
+// CanOn is a Requirement like Can, for a thing: a session, the level p
+// declares, p, and, when p is a ScopedPermission, that the Owner func names
+// the session's user as res's owner. For a permission that isn't scoped it
+// is Can: res is not asked about. Resource IDs usually come from the
+// request, so a handler asks with a.Check(ctx, ac.CanOn(p, res)). It panics
+// when p is scoped to another kind than res.Kind, or New was given no
+// WithOwner (A31); both are mistakes of the code, so they panic the first
+// time the route runs, for any user.
+//
+// The check is not a lock. Owner is asked once and the handler then acts:
+// it must read the id the way Owner did (one parse, one canonical form), and
+// a write should name the owner in its own WHERE, so a talk handed to
+// someone else between the two is not overwritten. Owner should answer
+// ("", nil) for an id it can't read or doesn't know, and return an error
+// only for an outage.
+func (ac *Access) CanOn(p *Perm, res auth.Resource) auth.Requirement {
+	if ac == nil || p == nil {
+		panic("access: CanOn with a nil Access or permission")
+	}
+	ac.checkScope(p, res)
+	return scopedRequirement{requirement{ac, p}, res}
+}
+
+func (ac *Access) checkScope(p *Perm, res auth.Resource) {
+	if p.kind == "" {
+		return
+	}
+	if res.Kind != p.kind {
+		panic(fmt.Sprintf("access: %s is scoped to %q, not %q", p.key, p.kind, res.Kind))
+	}
+	if ac.owner == nil {
+		panic("access: a scoped permission needs access.WithOwner")
+	}
+}
+
+// CheckOn is Check for a thing: the user holds p and, when p is scoped,
+// owns res. ErrForbidden when either fails, when the resource has no owner,
+// or when res has an empty ID; an Owner func's error is returned as it is.
+func (ac *Access) CheckOn(ctx context.Context, id auth.UserID, p *Perm, res auth.Resource) error {
+	if ac == nil || p == nil {
+		panic("access: CheckOn with a nil Access or permission")
+	}
+	// A mistake panics for every user, not only for one who is allowed far
+	// enough to reach it (review of A31).
+	ac.checkScope(p, res)
+	if err := ac.Check(ctx, id, p); err != nil {
+		return err
+	}
+	if p.kind == "" {
+		return nil
+	}
+	if !validResourceID(res.ID) {
+		return auth.ErrForbidden
+	}
+	owner, err := ac.owner(ctx, res.Kind, res.ID)
+	if err != nil {
+		return err
+	}
+	if owner == "" || owner != id {
+		return auth.ErrForbidden
+	}
+	return nil
+}
+
+// validResourceID refuses an id no sane Owner func is asked about: empty,
+// longer than 256 bytes, not UTF-8, or holding a control character. It is a
+// guard, not a canonical form: the Owner func and the handler must read an
+// id the same way (see the doc of CanOn).
+func validResourceID(id string) bool {
+	if id == "" || len(id) > maxResourceID || !utf8.ValidString(id) {
+		return false
+	}
+	for _, r := range id {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+const maxResourceID = 256
 
 // Check reports whether a user holds p: nil, or ErrForbidden. Only the
 // permission is checked, not a session; a user in root holds every declared

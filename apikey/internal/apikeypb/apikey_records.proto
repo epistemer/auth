@@ -1,0 +1,22 @@
+// The record auth/apikey keeps for an API key. It holds no secret, only the
+// SHA-256 of one: a 256-bit random secret needs no slow hash, and nothing
+// here can be turned back into a key.
+
+syntax = "proto3";
+
+package auth.apikey.v1;
+
+option go_package = "github.com/epistemer/auth/apikey/internal/apikeypb";
+
+// Key is an API key's record.
+message Key {
+  uint32 version = 1;
+  string id = 2;          // the public part of the key; also the record's key
+  string owner = 3;       // an auth.UserID
+  string name = 4;        // the owner's label for it
+  repeated string scopes = 5; // permission keys the key may use
+  bytes secret_hash = 6;  // SHA-256 of the secret
+  int64 created = 7;      // unix nanoseconds
+  int64 last_used = 8;    // unix nanoseconds, 0 when never; a hint
+  int64 revoked = 9;      // unix nanoseconds, 0 when live
+}

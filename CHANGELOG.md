@@ -4,6 +4,29 @@ All notable changes to this module and its nested modules (`authschema`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [v0.5.0] - 2026-12-02
+
+Amendments A31, A32 and A33, from neozp decision D13 (epistemer, 2026-12-02;
+Confab's findings F47, F54 and F56). The root module is v0.5.0, `passkey` is
+v0.4.0 and the new module `apikey` is v0.1.0; `authschema` and `oidc` stay at
+v0.3.0. Everything here is additive.
+
+### Added
+- Permissions scoped to a resource (A31): `auth.Resource`,
+  `access.ScopedPermission`, `Perm.Kind`, `access.WithOwner` (an option on
+  `New`, with an app-supplied `Owner` func), `Access.CanOn` and
+  `Access.CheckOn`. A user passes when they hold the permission and the
+  app's `Owner` names them as the resource's owner. auth keeps no ownership
+  data; `Can` and `Check` are as before.
+- `passkey.Script` and `passkey.ScriptName` (A32): the browser script that
+  makes the WebAuthn calls, with a documented data-attribute and JSON
+  contract. An app serves the file instead of writing about 70 lines.
+- The module `auth/apikey` (A33): API keys for partners, with `Create`,
+  `Verify`, `Used`, `Revoke`, `RevokeOwner`, `List`, `Key.Can` and
+  `apikeytest`. A key is `<prefix>_<id>_<secret>`; only a SHA-256 of the
+  secret is stored, as a protobuf record; a key is never stronger than its
+  owner.
+
 ## [v0.4.1] - 2026-12-01
 
 Amendment A30, a clarification found by Confab's F68. Only the root module

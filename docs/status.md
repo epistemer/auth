@@ -3,6 +3,49 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-02: A31-A33, resource scope, the passkey script and API keys (v0.5.0)
+
+- **Asked by you:** neozp D13 (2026-12-02): Confab's F47, F54 and F56,
+  each as its default. The StepUp-with-no-session question was answered
+  "keep as is"; A30 stands.
+- **Landed:**
+  - A31: `access.ScopedPermission`, `CanOn`, `CheckOn`, `WithOwner`, `auth.Resource`.
+    [ADR 0010](adr/0010-resource-scope.md). Tests refuse another speaker's talk,
+    an unowned talk, root on a talk it doesn't own, a zero byte in an id, and
+    an `Owner` error answers as an error, not a refusal. Without the ownership
+    check six of them fail.
+  - A32: `passkey.Script`, the script and its contract (§5.13.14).
+  - A33: the module `auth/apikey` and `apikeytest`.
+    [ADR 0011](adr/0011-api-keys.md).
+- **Reviewed** by Gemini 4 Carbon (High), diff only, in a scratch folder, on
+  the access check, the keys and the script. Fixed after it, each with a test:
+  `Key.Can` refused a scoped permission it can't judge (`Key.CanOn` added);
+  `Revoke` could cross owners (`RevokeOwned`), and `List` and `RevokeOwner`
+  took an empty owner (they refuse it; `ListAll` for an admin page);
+  `CheckOn` panicked on a mistake only for a user who got past the grant check;
+  resource ids and key names are now checked for length, UTF-8 and control
+  characters; `Used` is gated in memory and survives a clock stepped back; the
+  script sends only to this origin, sends `X-Passkey`, locks against a second
+  click and writes errors as text. Not changed, with reasons: a scope the
+  owner doesn't hold is inert until granted (the key is the least of the two at
+  each request); `Can(p)` on a scoped permission still asks only for the grant
+  (A31's decision: it answers "may open the page").
+- **Released:** v0.5.0 (root), `passkey/v0.4.0`, `apikey/v0.1.0`.
+- **What handlers' authguard needs (not done here, handlers' work):** an
+  option, for example `authguard.WithAPIKeys(keys *apikey.Store, ac *access.Access, header string)`,
+  that on the routes that name an API (the openapi routes, not the admin's)
+  reads the header, calls `keys.Verify` (an `ErrInvalid` is a 401; any
+  other error is a 503), then for the route's permission `p` calls
+  `key.Can(ctx, ac, p)` (an `ErrForbidden` is a 403), calls `keys.Used`, and
+  puts the key's owner in the request's context; never on a route that
+  takes a session; a key sent to a public route is ignored, not refused. Rate
+  limiting wrong keys belongs there too (Confab answers 429 after ten wrong
+  keys from one client). `authguard.Admit` for ui's actions answers the same
+  for a key's owner.
+- **Next:** handlers adds the option; Confab drops its own key code and uses
+  `CanOn` in its portal.
+- **Waiting on you:** nothing.
+
 ## 2026-12-01: A30, an Enroll or StepUp flow is bound at Prove too (F68)
 
 - **Asked by you:** nothing; Confab's security review (F68) said an

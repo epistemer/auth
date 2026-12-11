@@ -25,8 +25,8 @@ Reviewed before the tag ([review 0031](docs/reviews/0031-a39-approval.md)).
 
 ## [v0.7.0] - 2026-12-11
 
-The root module, tagged on #46's merge. `accesspg` is tagged once it
-requires v0.7.0 with no replace.
+The root module, tagged on #46's merge. `accesspg/v0.1.0` is tagged on
+#48's merge, where it requires v0.7.0 with no replace.
 
 ### Added
 - `auth/accesspg` (A40), a nested module: `auth/access`'s groups, grants and

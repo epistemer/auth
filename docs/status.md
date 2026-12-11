@@ -45,9 +45,9 @@ taken for you, what's next, and what's waiting on you.
   of its three findings was real and is fixed: a write given the pool, not
   a transaction, ran its lock and its change as separate statements, so
   racing removals could empty root. Writes now open their own transaction.
-- **Next:** M11.2. You tagged v0.7.0 on #46's merge; `accesspg` now
-  requires it with no replace, and is tagged `accesspg/v0.1.0` once that
-  merges.
+- **Released** (M11.2): you tagged v0.7.0 on #46's merge and
+  `accesspg/v0.1.0` on #48's, where it requires v0.7.0 with no replace.
+- **Next:** the payments app moves its staff groups onto `accesspg`.
 - **Waiting on you:** nothing.
 
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -359,6 +360,37 @@ func TestRootManyRemovals(t *testing.T) {
 	wg.Wait()
 	if m, _ := ac.Members(bg, p, access.Root); len(m) != 1 {
 		t.Errorf("root's members: %v", m)
+	}
+}
+
+// Removals through the pool, not a transaction, are each wrapped in one, so
+// they keep a root member too (review 0030, finding 2).
+func TestRootRemovalsOnThePool(t *testing.T) {
+	ac, p := newAccess(t)
+	for round := range 5 {
+		const n = 8
+		users := make([]auth.UserID, n)
+		for i := range n {
+			users[i] = auth.UserID(fmt.Sprintf("r%d-%d", round, i))
+			ac.Join(bg, p, users[i], access.Root)
+		}
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() {
+				if i%2 == 0 {
+					ac.Leave(bg, p, users[i], access.Root)
+				} else {
+					ac.RemoveUser(bg, p, users[i])
+				}
+			})
+		}
+		wg.Wait()
+		if m, _ := ac.Members(bg, p, access.Root); len(m) != 1 {
+			t.Fatalf("round %d: root's members %v", round, m)
+		}
+		if _, err := p.Exec(bg, "delete from auth_access_members"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

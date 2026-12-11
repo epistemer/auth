@@ -295,6 +295,27 @@ func lockRoot(ctx context.Context, q Querier) error {
 	return err
 }
 
+// beginner is a Querier that can open a transaction: a pool or a connection.
+// pgx.Tx is one too, but it is already a transaction.
+type beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// write runs fn in q when q is a transaction, and otherwise in a transaction
+// of its own on q, so that a write of several statements (a lock, then the
+// change) holds its lock to the end whatever q the caller passed.
+func write(ctx context.Context, q Querier, fn func(Querier) error) error {
+	if _, ok := q.(pgx.Tx); ok {
+		return fn(q)
+	}
+	if b, ok := q.(beginner); ok {
+		return pgx.BeginFunc(ctx, b, func(tx pgx.Tx) error { return fn(tx) })
+	}
+	return fn(q)
+}
+
+// newID is a group's ID. crypto/rand's Read never fails: since Go 1.24 it
+// crashes the program rather than return less than it was asked for.
 func newID() string {
 	b := make([]byte, 16)
 	rand.Read(b)
@@ -353,11 +374,13 @@ func (ac *Access) Grant(ctx context.Context, q Querier, id access.GroupID, p *ac
 	if !declared(p) || !storable(p.Key()) {
 		return errUndeclared
 	}
-	if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
-		return orNoGroup(err)
-	}
-	_, err := q.Exec(ctx, "insert into auth_access_grants (group_id, perm) values ($1, $2) on conflict do nothing", string(id), p.Key())
-	return err
+	return write(ctx, q, func(q Querier) error {
+		if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
+			return orNoGroup(err)
+		}
+		_, err := q.Exec(ctx, "insert into auth_access_grants (group_id, perm) values ($1, $2) on conflict do nothing", string(id), p.Key())
+		return err
+	})
 }
 
 // Withdraw takes a permission back from a group.
@@ -365,11 +388,13 @@ func (ac *Access) Withdraw(ctx context.Context, q Querier, id access.GroupID, p 
 	if !declared(p) || !storable(p.Key()) {
 		return errUndeclared
 	}
-	if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
-		return orNoGroup(err)
-	}
-	_, err := q.Exec(ctx, "delete from auth_access_grants where group_id = $1 and perm = $2", string(id), p.Key())
-	return err
+	return write(ctx, q, func(q Querier) error {
+		if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
+			return orNoGroup(err)
+		}
+		_, err := q.Exec(ctx, "delete from auth_access_grants where group_id = $1 and perm = $2", string(id), p.Key())
+		return err
+	})
 }
 
 func orNoGroup(err error) error {
@@ -384,28 +409,32 @@ func (ac *Access) Join(ctx context.Context, q Querier, u auth.UserID, id access.
 	if u == "" || !storable(string(u)) {
 		return errBadUser
 	}
-	if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
-		return orNoGroup(err)
-	}
-	_, err := q.Exec(ctx, "insert into auth_access_members (group_id, user_id) values ($1, $2) on conflict do nothing", string(id), string(u))
-	return err
+	return write(ctx, q, func(q Querier) error {
+		if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
+			return orNoGroup(err)
+		}
+		_, err := q.Exec(ctx, "insert into auth_access_members (group_id, user_id) values ($1, $2) on conflict do nothing", string(id), string(u))
+		return err
+	})
 }
 
 // Leave takes a user out of a group; root's last member can't leave.
 func (ac *Access) Leave(ctx context.Context, q Querier, u auth.UserID, id access.GroupID) error {
-	if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
-		return orNoGroup(err)
-	}
-	if u == "" || !storable(string(u)) {
-		return nil // no such member
-	}
-	if id == access.Root {
-		if err := ac.keepARoot(ctx, q, u); err != nil {
-			return err
+	return write(ctx, q, func(q Querier) error {
+		if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
+			return orNoGroup(err)
 		}
-	}
-	_, err := q.Exec(ctx, "delete from auth_access_members where group_id = $1 and user_id = $2", string(id), string(u))
-	return err
+		if u == "" || !storable(string(u)) {
+			return nil // no such member
+		}
+		if id == access.Root {
+			if err := ac.keepARoot(ctx, q, u); err != nil {
+				return err
+			}
+		}
+		_, err := q.Exec(ctx, "delete from auth_access_members where group_id = $1 and user_id = $2", string(id), string(u))
+		return err
+	})
 }
 
 // keepARoot refuses to take u out of root when u is its last member. It
@@ -433,11 +462,13 @@ func (ac *Access) RemoveUser(ctx context.Context, q Querier, u auth.UserID) erro
 	if u == "" || !storable(string(u)) {
 		return nil
 	}
-	if err := ac.keepARoot(ctx, q, u); err != nil {
+	return write(ctx, q, func(q Querier) error {
+		if err := ac.keepARoot(ctx, q, u); err != nil {
+			return err
+		}
+		_, err := q.Exec(ctx, "delete from auth_access_members where user_id = $1", string(u))
 		return err
-	}
-	_, err := q.Exec(ctx, "delete from auth_access_members where user_id = $1", string(u))
-	return err
+	})
 }
 
 func scanGroups(rows pgx.Rows, err error) ([]access.Group, error) {

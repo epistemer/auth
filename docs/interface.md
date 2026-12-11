@@ -1341,7 +1341,9 @@ the OIDC section add their own.
 11. *(A39)* `auth/accesspg` keeps rules 1–10 over the app's PostgreSQL. Each
    method runs on the `Querier` it is given, so a write in the app's
    transaction commits or rolls back with it, and a `Check` in it sees its
-   own uncommitted changes.
+   own uncommitted changes. A write of several statements given the pool or
+   a connection runs them in a transaction of its own, so its locks hold to
+   its end.
 12. *(A39)* A refusal of `accesspg` runs no statement that fails: a missing
    group, root's last member, an undeclared permission, a group name or id
    with a zero byte or not UTF-8, and a user id that is empty, has a zero

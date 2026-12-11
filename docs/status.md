@@ -24,8 +24,11 @@ taken for you, what's next, and what's waiting on you.
   root's row write two racing removals empty root; with only a row lock they
   empty it under repeatable read; without the key share a racing delete
   aborts the joiner's transaction.
-- **Not yet reviewed by the other model family:** no Gemini or Copilot CLI
-  runs in this session. The PR asks GitHub's Copilot reviewer instead.
+- **Reviewed** by GitHub's Copilot reviewer on the PR, since no Gemini or
+  Copilot CLI runs in this session ([review 0030](reviews/0030-a39.md)). One
+  of its three findings was real and is fixed: a write given the pool, not
+  a transaction, ran its lock and its change as separate statements, so
+  racing removals could empty root. Writes now open their own transaction.
 - **Next:** M11.2, release v0.7.0, then `accesspg/v0.1.0` with no replace.
 - **Waiting on you:** nothing.
 

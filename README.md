@@ -39,6 +39,7 @@ go get github.com/epistemer/auth/authschema # the cfgx schema fragment, for the 
 go get github.com/epistemer/auth/passkey    # passkeys, if the app offers them
 go get github.com/epistemer/auth/oidc       # sign-in with an OpenID Connect provider
 go get github.com/epistemer/auth/apikey     # API keys for partners
+go get github.com/epistemer/auth/approval   # an action that waits for a second person
 ```
 
 Before `v1.0.0` the API may still change; [CHANGELOG.md](CHANGELOG.md) says
@@ -140,6 +141,11 @@ auth keeps no ownership data.
 `auth/apikey` keeps partners' keys: `Create` shows the key once,
 `Verify` checks one without writing, and `key.Can(ctx, ac, p)` admits it
 only for what its scopes name and its owner still holds.
+
+`auth/approval` keeps actions that wait for a second person, in the app's
+own PostgreSQL transaction: `Propose`, then `Approve` by anyone but the
+proposer (or `Reject`), and the app carries the action out in the same
+transaction.
 
 ### Confirming one action, PINs and other phone needs
 

@@ -30,6 +30,7 @@
 - registered devices, and the difference between a verified and an
   unverified session;
 - permissions, in `auth/access`.
+- a second person's approval of an action, in `auth/approval` (A39).
 
 It doesn't cover the user table, sending messages, pages or handlers. The app
 writes those over the API of §4. What `v0.1.0` leaves out is in §9.
@@ -959,6 +960,74 @@ declares all four, so a generated config has them.
 | `pin.tries` | `AuthPINTries() int` | 5 | 3 to 10 |
 | `session.max` | `AuthSessionMax() int` | 0, no cap | 0 to 100 |
 
+### 4.15 `auth/approval` (A39)
+
+A nested module, `github.com/epistemer/auth/approval`: an action that waits
+for a second person. One person proposes, a different person approves or
+rejects, and only an approval lets the app carry the action out. It runs in
+the app's PostgreSQL transaction, not in auth's file, so an approval, the
+change it lets through and the app's audit line commit or roll back
+together. It imports no other part of auth.
+
+```go
+// Writes take the app's pgx.Tx; reads take a Querier (the tx, a pool, sqlc's DBTX).
+type Querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// Recorder hears each proposal and decision in the same transaction, for the
+// app's audit trail (neozp ADR 0003); its error fails the call.
+type Recorder interface {
+	Record(ctx context.Context, tx pgx.Tx, e Event) error
+}
+
+type EventKind string // its text is the audit trail's action
+const (
+	Proposed  EventKind = "approval.propose"
+	Approved  EventKind = "approval.approve"
+	Rejected  EventKind = "approval.reject"
+	Withdrawn EventKind = "approval.withdraw" // rejected by whoever proposed
+)
+
+type Event struct {
+	Kind     EventKind
+	Proposal Proposal // as proposed, with its id
+	By       Actor    // who proposed or decided
+	Reason   string
+	At       time.Time
+}
+
+type Actor struct{ Kind, ID string }   // who proposes or decides
+type Subject struct{ Type, ID string } // what a proposal is about
+
+type Proposal struct {
+	ID      int64 // set by Propose
+	Action  string
+	Subject Subject
+	Data    []byte // what the action needs when it is carried out
+	By      Actor
+	At      time.Time // set by Propose
+}
+
+var Schema string // the table, for one of the app's migrations
+
+func New(opts ...Option) *Proposals
+func WithClock(now func() time.Time) Option
+func WithRecorder(r Recorder) Option
+
+func (s *Proposals) Propose(ctx context.Context, tx pgx.Tx, p Proposal) (int64, error)
+func (s *Proposals) Approve(ctx context.Context, tx pgx.Tx, id int64, by Actor) (Proposal, error)
+func (s *Proposals) Reject(ctx context.Context, tx pgx.Tx, id int64, by Actor, reason string) (Proposal, error)
+func (s *Proposals) Waiting(ctx context.Context, q Querier, subject Subject) ([]Proposal, error)
+func (s *Proposals) Open(ctx context.Context, q Querier, except Actor, limit int) ([]Proposal, error)
+
+var ErrSamePerson, ErrNotWaiting, ErrReason // the errors people see
+```
+
+Which actions need a second person, who may approve each, and whether an
+approver must have proved who they are recently (a step-up, `auth.Within`)
+are the app's, checked in the same transaction before `Approve`.
+
 ## 5. Rules
 
 ### 5.1 Flows
@@ -1632,6 +1701,44 @@ proves anything.
     address. It says only that whoever holds the flow read a code sent
     to that address, at that moment.
 
+### 5.17 Second approval (A39)
+
+1. `Propose` stores the action, its subject, its data, who proposed and
+   when, in `approval_proposals`, and returns its id. It refuses (with an
+   error for the code, not for people) an empty action or subject type, no
+   proposer, a name or id over 200 bytes, or one with a control character.
+2. Whoever approves is never whoever proposed: `Approve` by the same actor
+   (the same kind and the same id) is `ErrSamePerson`, and the proposal
+   still waits. The table refuses it too, by a check, whatever code writes
+   the row.
+3. A proposal is decided once. `Approve` and `Reject` close only a waiting
+   proposal, and answer `ErrNotWaiting` for one that is closed or doesn't
+   exist. The table's trigger refuses any update of a closed proposal, and
+   any change to what an open one proposes, so a decision is final.
+4. `Approve` and `Reject` lock the proposal (`select ... for update`) in
+   the app's transaction: of two decisions at once, the second waits for
+   the first and then finds it closed. The decision belongs to that
+   transaction: if the app can't carry the action out, or finds it isn't
+   one this call may approve, it rolls back, and the proposal is still
+   waiting. `Approve` returns the proposal as proposed, for the app to
+   carry out.
+5. Anyone may reject, and the proposer rejecting their own is withdrawing
+   it. A reason is optional, up to 1000 characters of UTF-8 text with no
+   control character but a line break or a tab (`ErrReason`).
+6. `Waiting` lists a subject's open proposals, oldest first, so an app can
+   refuse a second one for the same thing. `Open` lists up to 1000 open
+   proposals, oldest first, leaving out those its `except` actor proposed.
+7. The package stores no secret. `Data` is shown to whoever may decide, so
+   a secret the action needs is kept elsewhere by the app until the
+   decision.
+8. With `WithRecorder`, each proposal and decision is handed to the
+   recorder in the same transaction, after it is written: `Proposed`,
+   `Approved`, `Rejected`, or `Withdrawn` when whoever proposed rejects
+   their own. An error from the recorder fails the call, so the app's
+   transaction rolls back with nothing kept. The package doesn't import an
+   audit package: the app's recorder writes the event to its trail (neozp
+   ADR 0003's seam).
+
 ## 6. Examples
 
 ### 6.1 Wiring
@@ -2090,3 +2197,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A36 | 2026-12-11 | §4.14, §5.16.12–15 | neozp D18: `session.max`, a cap on a user's live sessions that a sign-in's `Finish` enforces. Adds `FlowSessions`, `Replace` and `ErrSessionLimit`, and `Flow.NewDevice` |
 | A37 | 2026-12-11 | §4.14, §5.16.16 | neozp D18: `SignOutRefresh` ends a bearer session from its refresh token, for a client whose access token has expired |
 | A38 | 2026-12-11 | §4.14, §5.16.17–20 | neozp D18: `ProveAddress` proves control of an address that no user need hold: `PurposeAddress`, `MsgAddressCode`, `Result.Address`, `Result.Channel` and `ErrBadAddress`. Its sends are also capped per client address. The four new settings are optional getters, so `auth.Config` is unchanged |
+| A39 | 2026-12-11 | §4.15, §5.17 | neozp#24: a nested module `auth/approval`, a second person's approval of an action, in the app's PostgreSQL transaction: `Propose`, `Approve` (never by the proposer), `Reject` (the proposer's own is a withdrawal), `Waiting`, `Open`, a `Recorder` for the app's audit trail, and `Schema` for the app's migration ([ADR 0013](adr/0013-second-approval.md)). Additive, so this package's call under neozp D19 |

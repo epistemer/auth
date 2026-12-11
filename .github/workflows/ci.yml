@@ -53,7 +53,7 @@ jobs:
       - name: Run staticcheck
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
-          for m in . authschema passkey oidc apikey examples/shop; do
+          for m in . authschema passkey oidc apikey approval examples/shop; do
             (cd "$m" && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
           done
 
@@ -61,7 +61,7 @@ jobs:
       - name: Check every go.mod is tidy
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.26.x'
         run: |
-          for m in . authschema passkey oidc apikey examples/shop; do
+          for m in . authschema passkey oidc apikey approval examples/shop; do
             (cd "$m" && go mod tidy -diff)
           done
 
@@ -90,9 +90,19 @@ jobs:
 
       # Their tests include cfgxtest.AssertGenerated, which fails on stale
       # generated settings, and the check that they satisfy auth.Config.
+      # A39: auth/approval runs in the app's PostgreSQL transaction. Its tests
+      # skip without a database, so they run on Linux, against the runner's
+      # own PostgreSQL.
+      - name: Start PostgreSQL
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -c "alter user postgres password 'auth'"
+          echo "AUTH_TEST_DATABASE_URL=postgres://postgres:auth@localhost:5432/postgres" >> "$GITHUB_ENV"
+
       - name: Test nested modules
         run: |
-          for m in authschema passkey oidc apikey examples/shop; do
+          for m in authschema passkey oidc apikey approval examples/shop; do
             echo "== $m"
             (cd "$m" && go vet ./... && go test -race ./...)
           done

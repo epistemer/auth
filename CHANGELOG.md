@@ -4,6 +4,17 @@ All notable changes to this module and its nested modules (`authschema`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `auth/approval` (A39, neozp#24), a nested module: an action that waits
+  for a second person, in the app's PostgreSQL transaction. `Propose`,
+  `Approve` (refused to the proposer, `ErrSamePerson`), `Reject` (the
+  proposer's own is a withdrawal), `Waiting`, `Open`, and a `Recorder`
+  that hears each event for the app's audit trail (neozp ADR 0003); `Schema` is the
+  table for one of the app's migrations, with a check and a trigger that
+  keep the proposer from approving and a decision final.
+
 ## [v0.6.0] - 2026-12-11
 
 Amendments A34 to A38, from neozp decision D18 (epistemer, 2026-12-11): what

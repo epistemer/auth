@@ -3,7 +3,7 @@ module github.com/epistemer/auth/accesspg
 go 1.26.0
 
 require (
-	github.com/epistemer/auth v0.6.0
+	github.com/epistemer/auth v0.7.0
 	github.com/epistemer/errors v0.1.0
 	github.com/jackc/pgx/v5 v5.13.0
 )
@@ -21,5 +21,3 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/epistemer/auth => ../

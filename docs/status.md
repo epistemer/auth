@@ -3,6 +3,26 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11: A39, second approval (`auth/approval`)
+
+- **Asked by you:** build neozp#24, a second person's approval of an
+  action, which a payments app built on neozp needs; additive, so this
+  package's call under D19.
+- **Landed** ([ADR 0013](adr/0013-second-approval.md), interface §4.15 and
+  §5.17): a nested module, `auth/approval`, in the app's PostgreSQL
+  transaction. `Propose`, `Approve` (never the proposer), `Reject` (the
+  proposer's own is a withdrawal), `Waiting`, `Open`, and `Schema` for the
+  app's migration, whose check and trigger keep the rule and keep a
+  decision final.
+- **Tests:** every rule of §5.17 has one, against PostgreSQL
+  (`AUTH_TEST_DATABASE_URL`; CI starts the Linux runner's own). Removing
+  the proposer check, or the row lock, fails them.
+- **Not reviewed by the other model family:** this session had neither agy
+  nor copilot. A review is owed before the module is tagged.
+- **Decided for you:** that it lives in auth, not in a package of its own
+  (ADR 0013 gives both).
+- **Next:** tag `approval/v0.1.0` once reviewed; the payments app moves onto it.
+
 ## 2026-12-11: A34-A38, confirmations, PINs, session caps, sign-out, addresses (v0.6.0)
 
 - **Asked by you:** neozp D18, the five gaps below, each as its default and

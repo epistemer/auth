@@ -446,3 +446,17 @@ type liar struct{}
 
 func (liar) RequiredLevel() auth.Level                  { return auth.Verified }
 func (liar) Check(context.Context, *auth.Session) error { return nil }
+
+// A40: another store reads a permission's level and finds a declared handle
+// by its key.
+func TestLevelAndLookup(t *testing.T) {
+	if payoutApprove.Level() != auth.Verified || reportView.Level() != auth.Unverified {
+		t.Errorf("levels %v %v", payoutApprove.Level(), reportView.Level())
+	}
+	if access.Lookup("payout.approve") != payoutApprove {
+		t.Error("Lookup of a declared key")
+	}
+	if access.Lookup("nobody.declared.this") != nil {
+		t.Error("Lookup of an undeclared key")
+	}
+}

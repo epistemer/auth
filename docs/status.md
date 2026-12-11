@@ -10,7 +10,7 @@ taken for you, what's next, and what's waiting on you.
 - **Reviewed** by MAI Code 2 Flash. It was calibrated with a bug planted
   in the row lock, and found it. The tests ran against PostgreSQL 16, and
   breaking each enforcement fails one of them
-  ([review 0030](reviews/0030-a39-approval.md)).
+  ([review 0031](reviews/0031-a39-approval.md)).
 - **Fixed** (rule 1 now says so):
   - C1 control characters got through as names, ids and reasons.
   - An actor with an empty id could propose or decide.
@@ -18,6 +18,36 @@ taken for you, what's next, and what's waiting on you.
   and refusing bidi marks. The review record gives why.
 - **Released:** `approval/v0.1.0`, once this PR merges.
 - **Next:** the payments app moves onto it.
+
+## 2026-12-11: A40, access in PostgreSQL (M11.1)
+
+- **Asked by you:** [neozp#30](https://github.com/epistemer/neozp/issues/30),
+  under your rule that work not blocked on a business or API decision gets
+  done. A payments app needs a change of power to commit with its approval
+  and audit line, which bbolt can't join.
+- **Landed** ([ADR 0014](adr/0014-access-in-postgresql.md), interface §4.16,
+  §5.10.11–14): a nested module `auth/accesspg`, the same groups and rules
+  over three tables in the app's database, every method on the `Querier` it
+  is given. Permissions are still declared with `auth/access`, which gains
+  `(*Perm).Level()` and `access.Lookup`.
+- **Decided for you** (additive, under neozp D19, so yours to overturn):
+  a PostgreSQL store rather than bbolt updated after commit, because a
+  reconcile window leaves a revoked admin passing checks; the transaction
+  passed explicitly, not in the context; `Schema` applied by the app's own
+  migrations.
+- **Tests:** against PostgreSQL 16 here and on CI's Linux runners. Each rule
+  of §5.10.11–14 was checked by breaking the code that keeps it: without
+  root's row write two racing removals empty root; with only a row lock they
+  empty it under repeatable read; without the key share a racing delete
+  aborts the joiner's transaction.
+- **Reviewed** by GitHub's Copilot reviewer on the PR, since no Gemini or
+  Copilot CLI runs in this session ([review 0030](reviews/0030-a40.md)). One
+  of its three findings was real and is fixed: a write given the pool, not
+  a transaction, ran its lock and its change as separate statements, so
+  racing removals could empty root. Writes now open their own transaction.
+- **Next:** M11.2, release v0.7.0, then `accesspg/v0.1.0` with no replace.
+- **Waiting on you:** nothing.
+
 
 ## 2026-12-11: A39, second approval (`auth/approval`)
 

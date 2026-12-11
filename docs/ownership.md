@@ -27,8 +27,9 @@ and a review by the other model family, and is recorded as an amendment.
   findings are handled. Docs-only bookkeeping (status log, roadmap ticks) goes in a PR too
   since the ruleset of 2026-11-16 protects `main` from direct pushes.
 - Decides implementation questions and spike outcomes, each recorded as an ADR.
-- Makes amendments that clarify the interface without changing its intent.
-  Each is listed in interface.md's amendments and in the status log, so you
+- Makes amendments that clarify the interface without changing its intent,
+  and, since neozp D19 (2026-12-11), additive ones: a new function, option,
+  field or key that changes nothing an app already uses. Each is listed in interface.md's amendments and in the status log, so you
   can overturn it.
 - Adds dependencies an ADR justifies.
 - Tags releases from `v0.1.0` up to, but not including, `v1.0.0`, once a

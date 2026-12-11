@@ -897,6 +897,68 @@ var ErrInvalid, ErrScope, ErrName, ErrNotFound // the errors people see
 `auth/apikey/apikeytest` has `New(tb, opts...) (*Store, *Clock)`: a store
 over a temporary file and a clock a test moves.
 
+### 4.14 Confirmations, PINs, session caps, sign-out and addresses (A34–A38)
+
+neozp D18 (epistemer, 2026-12-11), from a payments app with a mobile client.
+Everything here is additive ([ADR 0012](adr/0012-a34-a38.md)).
+
+```go
+// A34. A confirmation is a StepUp bound to a purpose, spent once.
+// Confirm starts it; its Finish upgrades the session as a StepUp's does and
+// leaves the session holding a confirmation of purpose. Spend uses it up.
+func (a *Auth) Confirm(ctx context.Context, s *Session, purpose string) (Flow, error)
+func (a *Auth) Spend(ctx context.Context, s *Session, purpose string) error
+// Flow gains:
+//	Confirms string // the purpose a Confirm flow is for; "" in other flows
+var ErrNotConfirmed // Forbidden: no live confirmation of this purpose
+
+// A35. A PIN: digits that confirm a step-up on a signed-in session.
+const MethodPIN = "pin"
+func PIN(pin string) Proof
+func NewPIN(pin string) FinishOption // Enroll of MethodPIN
+func (a *Auth) PINState(ctx context.Context, id UserID) (PINInfo, error)
+type PINInfo struct {
+	Set     bool      // the user has a PIN auth can check
+	Locked  bool      // pin.tries wrong PINs in a row; a new PIN unlocks it
+	Changed time.Time // when it was set; zero when none is
+}
+const MsgPINChanged MessageKind // a notice, as MsgPasswordChanged
+var ErrPINRequired // Invalid: Finish of an Enroll of the PIN without NewPIN
+var ErrPINWeak     // Invalid: not pin.length digits, or one digit or a run
+var ErrPINLocked   // Forbidden: the PIN is locked; enroll a new one
+
+// A36. A cap on a user's live sessions, and whether a sign-in's device is new.
+// Flow gains:
+//	NewDevice bool // a SignIn holding a first proof, from no device auth registered for the user
+func (a *Auth) FlowSessions(ctx context.Context, token string) ([]Session, error)
+func Replace(id SessionID) FinishOption // SignIn: end this session of the user's to make room
+var ErrSessionLimit // Conflict: the user holds session.max live sessions
+
+// A37. Ends the bearer session a refresh token belongs to.
+func (a *Auth) SignOutRefresh(ctx context.Context, refresh string) error
+
+// A38. Proves control of an address that no user need hold.
+const PurposeAddress Purpose
+func (a *Auth) ProveAddress(ctx context.Context, ch Channel, address string) (Flow, error)
+const MsgAddressCode MessageKind // its code; Message.User is ""
+// Result gains, from the Finish of a ProveAddress flow:
+//	Address string  // the address as ProveAddress was given it
+//	Channel Channel
+var ErrBadAddress // Invalid: empty, too long, or not of the channel's kind
+```
+
+**Settings.** Four keys join §4.8. `auth.Config` doesn't change: each is
+an optional getter, which `New` uses when the config has it and checks
+against its range. A config without it gets the default. `authschema`
+declares all four, so a generated config has them.
+
+| Key | Getter | Default | Range |
+|---|---|---|---|
+| `confirm.lifetime` | `AuthConfirmLifetime() time.Duration` | 2m | 30s to 15m |
+| `pin.length` | `AuthPINLength() int` | 6 | 4 to 12 |
+| `pin.tries` | `AuthPINTries() int` | 5 | 3 to 10 |
+| `session.max` | `AuthSessionMax() int` | 0, no cap | 0 to 100 |
+
 ## 5. Rules
 
 ### 5.1 Flows
@@ -1468,6 +1530,108 @@ proves anything.
    is the app's guard's rule (handlers' `authguard` admits a key on the
    routes that name an API and on no other): the module knows no HTTP.
 
+### 5.16 Confirmations, PINs, session caps, sign-out and addresses (A34–A38)
+
+**Confirmations (A34).**
+
+1. `Confirm` is `StepUp` with a purpose: the flow is a `PurposeStepUp`
+   flow, bound to its session (§5.1.12), with every rule of a step-up.
+   `Flow.Confirms` says its purpose. A purpose is 1 to 256 bytes of UTF-8
+   without a control character; any other is an error before anything is
+   stored.
+2. Its `Finish` does what a step-up's does: proofs added, a new token, a
+   higher generation and, for the bearer carrier, new tokens in `Result`.
+   In the same transaction it gives the session one confirmation:
+   the SHA-256 of the purpose and the time. A later one replaces it. A
+   plain `StepUp` leaves it as it is.
+3. A confirmation is made only by proofs of its own flow. `Ready` needs
+   one, as in any step-up, and what the session proved before doesn't
+   count.
+4. `Spend(ctx, s, purpose)` uses it up in one write transaction, once. It
+   succeeds only when the session is live and `s` is not a copy from
+   before a later step-up (`ErrNoSession`), and the confirmation's purpose
+   is `purpose`, at most `confirm.lifetime` old, and not spent
+   (`ErrNotConfirmed`). Of two concurrent `Spend`s one succeeds. A wrong
+   purpose leaves the confirmation as it is.
+5. The app spends before it acts, in a transaction of its own. When the
+   action then fails, the user confirms again: auth's store never joins the
+   app's.
+
+**PINs (A35).**
+
+6. A PIN is `pin.length` decimal digits: ASCII digits after NFKC, and the
+   Arabic-Indic and Extended Arabic-Indic digits, each as its value. It may not be one digit repeated or a run up or down
+   by one (`123456`, `987654`): `ErrPINWeak`.
+7. It is set by `Enroll(ctx, s, MethodPIN)`, which is ready at once and
+   takes the PIN at `Finish` (`NewPIN`), under §5.1.9 as a password is. A
+   new PIN replaces the old, clears its count of wrong tries and sends
+   `MsgPINChanged`. It ends no session.
+8. It is stored as HMAC-SHA256, under a key derived for PINs (§5.12), over
+   the user's ID and the PIN, with the key's fingerprint. A PIN made under
+   a secret that is no longer configured is no PIN: `PINState` says it
+   isn't set and nothing offers it. One made under `secret_previous` is
+   rewritten under `secret` when it is proved.
+9. It is offered only in a step-up (and so in a `Confirm`) of a user who
+   has one that isn't locked. It is never a first method, never a second
+   method (§5.7.2), never an enrolled factor (§5.5.11), never verifies a
+   session, and never meets §5.1.9. It does meet `Within`.
+10. A wrong PIN is counted before it is compared, in one write transaction,
+    as a code's try is (§5.3.4). After `pin.tries` wrong PINs in a row the
+    PIN is locked until a new one is set: a proof is then `ErrPINLocked`
+    and the method isn't offered. A right PIN clears the count. The PIN's
+    own count is the bound on guessing, so a PIN's attempts don't touch
+    §5.8's counters: only a signed-in session can make one.
+11. `DeleteUser` removes the PIN. `ResetFactors` and a recovery leave it.
+
+**Session caps and new devices (A36).**
+
+12. With `session.max` above 0, the `Finish` of a `SignIn` refuses, with
+    `ErrSessionLimit`, to make a session for a user who would then hold
+    more than `session.max` live ones. The session the request carried
+    ends in that `Finish` and doesn't count. The flow stays, with its
+    proofs.
+13. `FlowSessions(ctx, token)` lists the live sessions of a ready `SignIn`
+    flow's user, so the app can ask which to end. Any other flow is
+    `ErrNotReady`.
+14. `Replace(id)` ends that session in the `Finish`'s transaction, before
+    the cap is judged, when it is a live session of the flow's user, and
+    does nothing otherwise. The event's reason is `replaced`.
+15. `Flow.NewDevice` is true for a `SignIn` that holds a first proof and
+    whose request presented no device auth registered for that user and
+    still holds. Before the first proof it is false for every login,
+    known or not (§5.1.3).
+
+**Signing out with a refresh token (A37).**
+
+16. `SignOutRefresh` ends the live bearer session a refresh token belongs
+    to, whether the token is current or replaced. An unknown token, or one
+    whose session has ended, changes nothing and returns nil: signing out
+    twice is no error. It belongs in a POST.
+
+**Proving an address (A38).**
+
+17. `ProveAddress` starts a flow that names an address and no user. It
+    offers `email_code` for `ChannelEmail` and `sms_code` for
+    `ChannelSMS`, and nothing else, ever. `ErrBadAddress` refuses an
+    address that folds to nothing (an SMS address to no digit), one over
+    320 bytes or holding a control character, an email without `@`, and an
+    SMS address with one.
+18. `Challenge` sends `MsgAddressCode` to the address, with `User` empty,
+    under §5.3: one live code, `code.resend`, `code.hourly` for the
+    address, and `code.hourly` too for the client's address across every
+    `ProveAddress` flow, so one client can't send codes to many numbers.
+    The address's `code.hourly` is the one sign-in codes to it count
+    against too. Sweep keeps each of these counters its hour. It answers as
+    §5.1.5 says whatever happened.
+19. A code proof counts toward §5.8's counters, with the folded address as
+    the login. A user's own sign-in is counted by the user, not the login,
+    so failures here never run up a user's counters.
+20. `Finish` spends the flow and returns the address and its channel in
+    `Result`. It makes no session and changes nothing for any user. The
+    proof is the app's to keep, for an applicant or for a user's new
+    address. It says only that whoever holds the flow read a code sent
+    to that address, at that moment.
+
 ## 6. Examples
 
 ### 6.1 Wiring
@@ -1921,3 +2085,8 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A31 | 2026-12-02 | §4.4, §4.7, §5.10 | neozp D13, decided by epistemer (F47): permissions scoped to a resource. `auth.Resource{Kind, ID}`; `access.ScopedPermission` and `Perm.Kind`; `access.WithOwner` with an app-supplied `Owner` func, an option on `New`; `CanOn` and `CheckOn`, which ask that the user holds the permission and owns the resource. A permission declared without a scope is as before, and so are `Can` and `Check`. auth keeps no ownership data. Additive |
 | A32 | 2026-12-02 | §4.11, §5.13.14 | neozp D13 (F54): `auth/passkey` embeds the browser script, `passkey.Script` (an `fs.FS`) and `ScriptName`, with a documented data-attribute and JSON contract. Drawing a QR code for an authenticator app stays out of auth: it is ui's `components.QR`. Additive |
 | A33 | 2026-12-02 | §4.13, §5.15 | neozp D13 (F56): a nested module `auth/apikey`, API keys for partners in bbolt as protobuf records, with `Create`, `Verify`, `Used`, `Revoke`, `RevokeOwner`, `List`, `Key.Can` and `apikeytest`. A key is never stronger than its owner. The guard that admits a key on an API's routes is handlers' (`authguard`). Additive |
+| A34 | 2026-12-11 | §4.14, §5.16.1–5 | neozp D18, epistemer's choice: a confirmation bound to a purpose. `Confirm` is a `StepUp` that names a purpose, and its `Finish` leaves the session holding one confirmation. `Spend` uses it up once, within `confirm.lifetime`. Adds `Flow.Confirms` and `ErrNotConfirmed` ([ADR 0012](adr/0012-a34-a38.md)) |
+| A35 | 2026-12-11 | §4.14, §5.16.6–11, §5.12 | neozp D18: a PIN, a method built into the core rather than a module (ADR 0012). It is offered only in a step-up, counts as no factor, locks after `pin.tries` wrong PINs, and is stored as an HMAC under a key derived for PINs. Adds `MethodPIN`, `PIN`, `NewPIN`, `PINState`, `PINInfo`, `MsgPINChanged`, `ErrPINRequired`, `ErrPINWeak` and `ErrPINLocked`. Biometrics are passkeys, which the core already has (§5.13) |
+| A36 | 2026-12-11 | §4.14, §5.16.12–15 | neozp D18: `session.max`, a cap on a user's live sessions that a sign-in's `Finish` enforces. Adds `FlowSessions`, `Replace` and `ErrSessionLimit`, and `Flow.NewDevice` |
+| A37 | 2026-12-11 | §4.14, §5.16.16 | neozp D18: `SignOutRefresh` ends a bearer session from its refresh token, for a client whose access token has expired |
+| A38 | 2026-12-11 | §4.14, §5.16.17–20 | neozp D18: `ProveAddress` proves control of an address that no user need hold: `PurposeAddress`, `MsgAddressCode`, `Result.Address`, `Result.Channel` and `ErrBadAddress`. Its sends are also capped per client address. The four new settings are optional getters, so `auth.Config` is unchanged |

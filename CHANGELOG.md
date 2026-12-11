@@ -4,6 +4,37 @@ All notable changes to this module and its nested modules (`authschema`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [v0.6.0] - 2026-12-11
+
+Amendments A34 to A38, from neozp decision D18 (epistemer, 2026-12-11): what
+a mobile payments app needs. The root module is v0.6.0 and `authschema` is
+v0.4.0; `passkey`, `oidc` and `apikey` are unchanged. Everything here is
+additive: `auth.Config` is unchanged, and the new keys are read through
+interfaces of their own ([ADR 0012](docs/adr/0012-a34-a38.md)).
+
+### Added
+- Confirmations (A34): `Confirm(ctx, sess, purpose)` is a `StepUp` whose
+  `Finish` leaves the session holding one confirmation for that purpose,
+  which `Spend(ctx, sess, purpose)` uses up once, within `confirm.lifetime`
+  (2m). `Flow.Confirms`, `ErrNotConfirmed`.
+- A PIN (A35), built into the core: `MethodPIN`, `PIN`, `NewPIN`,
+  `PINState`, `PINInfo`, `MsgPINChanged`, `ErrPINRequired`, `ErrPINWeak`,
+  `ErrPINLocked`; keys `pin.length` (6) and `pin.tries` (5). It is offered
+  only in a step-up, counts as no factor, locks after `pin.tries` wrong
+  PINs in a row, and is kept as an HMAC under a key derived for PINs.
+  Arabic-Indic digits are read as their values. Biometrics are passkeys.
+- A cap on live sessions (A36): `session.max` (0, no cap), `ErrSessionLimit`,
+  `FlowSessions`, the finish option `Replace`, and `Flow.NewDevice`.
+- `SignOutRefresh(ctx, refresh)` (A37): ends a bearer session with its
+  refresh token alone.
+- `ProveAddress(ctx, channel, address)` (A38): proves an address no user
+  need hold; its `Finish` returns `Result.Address` and `Result.Channel` and
+  makes nothing. `PurposeAddress`, `MsgAddressCode`, `ErrBadAddress`. Its
+  sends are capped per address and per client.
+- `authschema` v0.4.0: the keys `session.max`, `confirm.lifetime`,
+  `pin.length` and `pin.tries` (the group `pin` pinned as `PIN`).
+- `authtest.Values`: `SessionMax`, `ConfirmLifetime`, `PINLength`, `PINTries`.
+
 ## [v0.5.0] - 2026-12-02
 
 Amendments A31, A32 and A33, from neozp decision D13 (epistemer, 2026-12-02;

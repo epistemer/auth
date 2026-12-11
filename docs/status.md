@@ -3,6 +3,50 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11: A34-A38, confirmations, PINs, session caps, sign-out, addresses (v0.6.0)
+
+- **Asked by you:** neozp D18, the five gaps below, each as its default and
+  as additive amendments. Under D19 (same day), additive API is this
+  package's call, and CLAUDE.md and ownership.md now say so.
+- **Landed** ([ADR 0012](adr/0012-a34-a38.md), interface §4.14 and §5.16):
+  - A34: `Confirm` and `Spend`, one confirmation of one purpose, spent once.
+  - A35: a PIN built into the core. It is offered only in a step-up, is
+    no factor, locks in its own transaction, and is an HMAC under a key
+    derived for PINs.
+  - A36: `session.max`, `FlowSessions`, `Replace` and `Flow.NewDevice`.
+  - A37: `SignOutRefresh`.
+  - A38: `ProveAddress`, an address with no user behind it. It is capped
+    per address and per client and makes nothing.
+  - `authschema` gains the four keys; `authtest.Values` its fields.
+- **Tests:** every rule of §5.16 has a test that fails without the code
+  that keeps it, each checked by breaking that code and running the test.
+- **Reviewed** by GPT-5.3 Codex, because every Gemini model was out of quota
+  for about 69 hours. It was calibrated with a planted bug in each half and
+  found both ([review 0029](reviews/0029-a34-a38.md)). Fixed after the pass:
+  Sweep dropped a client's send counter before its hour.
+- **Next:** tag v0.6.0, then a PR that makes authschema require it, then
+  authschema/v0.4.0. In messages, `authmessages` must render
+  `MsgAddressCode` (no `User`) and `MsgPINChanged`; that is a board item.
+- **Waiting on you:** nothing.
+
+## 2026-12-11: what a mobile payments app needs from auth (analysis only)
+
+- **Asked by you:** read a private business app that wrote its own sign-in,
+  sessions, codes, PIN and throttle in PostgreSQL, and say whether that
+  belongs to the framework. Nothing in this repository changed but this
+  entry.
+- **Found:** most of it is already here (phone login, SMS codes, rotating
+  refresh tokens, remembered devices, throttle with a wait, recovery,
+  staff with `Policy{}`, step-up and `Within`, sessions and devices listed
+  and ended, events). The app's own spec says identity is a port that never
+  joins its transaction.
+- **Gaps, each an API decision for you:** a confirmation bound to one
+  operation and amount and spent once; a PIN (likely a module through
+  `WithMethods`); a cap on devices signed in at once; signing a bearer
+  client out with its refresh token alone; proving a phone or email before
+  a user exists (an applicant) or before it replaces the old one.
+- **Next:** nothing here until you rule on the gaps.
+
 ## 2026-12-02: A31-A33, resource scope, the passkey script and API keys (v0.5.0)
 
 - **Asked by you:** neozp D13 (2026-12-02): Confab's F47, F54 and F56,

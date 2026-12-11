@@ -29,6 +29,7 @@ const (
 	Codes Purpose = "codes" // HMACs of one-time codes
 	Sign  Purpose = "sign"  // access token signatures
 	Seal  Purpose = "seal"  // encryption at rest
+	PINs  Purpose = "pins"  // HMACs of PINs (A35)
 )
 
 const (
@@ -60,7 +61,7 @@ func derive(secret []byte) (keyset, error) {
 		return nil, ErrShortSecret
 	}
 	ks := keyset{}
-	for _, p := range []Purpose{Codes, Sign, Seal} {
+	for _, p := range []Purpose{Codes, Sign, Seal, PINs} {
 		k, err := hkdf.Key(sha256.New, secret, []byte(salt), info+string(p), 32)
 		if err != nil {
 			return nil, err
@@ -105,6 +106,26 @@ func (k *Keys) Verify(p Purpose, sum []byte, parts ...[]byte) bool {
 		ok = hmac.Equal(sum, mac((*k.previous)[p], parts)) || ok
 	}
 	return ok
+}
+
+// MACPrevious is MAC under the previous key for p, and false with no
+// previous secret.
+func (k *Keys) MACPrevious(p Purpose, parts ...[]byte) ([]byte, bool) {
+	if k.previous == nil {
+		return nil, false
+	}
+	return mac((*k.previous)[p], parts), true
+}
+
+// KeyIDs are the fingerprints of the current and the previous key for p,
+// so a record can say which key made it without holding the key. previous
+// is nil with no previous secret.
+func (k *Keys) KeyIDs(p Purpose) (current, previous []byte) {
+	id := func(key []byte) []byte { return mac(key, [][]byte{[]byte("key id")})[:8] }
+	if k.previous != nil {
+		previous = id((*k.previous)[p])
+	}
+	return id(k.current[p]), previous
 }
 
 // SignKey returns copies of the current signing key, and of the previous

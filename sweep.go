@@ -123,7 +123,7 @@ func (a *Auth) Sweep(ctx context.Context) error {
 			// goes once it would start again.
 			kind, _, _ := bytes.Cut(k, []byte{0})
 			keep := window
-			if string(kind) == sentUser || string(kind) == sentAddr {
+			if string(kind) == sentUser || string(kind) == sentAddr || string(kind) == sentClient {
 				keep = int64(time.Hour)
 			}
 			if now-rec.Last >= keep && now >= rec.Until {

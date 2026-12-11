@@ -12,6 +12,10 @@ permissions (`auth/access`).
   [docs/ownership.md](docs/ownership.md) (delegated 2026-11-14). Only API
   design is epistemer's; the interface was locked by epistemer on
   2026-11-14. Security rules and merges are Claude's (told 2026-11-15).
+- Additive API (a new function, option, field or key that changes nothing
+  an app already uses) is this package's call, recorded as an amendment in
+  interface §10; epistemer can overturn it (neozp D19, 2026-12-11).
+  Breaking changes and interface locks stay epistemer's.
 - Load the `cfgx`, `i18n` and `errors` skills before touching config, keys
   or errors.
 - This is security code. A change to a rule of interface §5 needs a test

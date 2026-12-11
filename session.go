@@ -11,6 +11,7 @@ import (
 	"github.com/epistemer/errors"
 	bolt "go.etcd.io/bbolt"
 
+	"github.com/epistemer/auth/internal/secrets"
 	"github.com/epistemer/auth/internal/store"
 	"github.com/epistemer/auth/internal/storepb"
 )
@@ -210,6 +211,8 @@ type Result struct {
 	Refresh       string   // bearer
 	Device        string   // bearer: the device's token, new or replaced
 	RecoveryCodes []string // shown once, when the first second factor was enrolled
+	Address       string   // ProveAddress: the address proved, as it was given (A38)
+	Channel       Channel  // ProveAddress: its channel (A38)
 
 	cookie        string // the cookie carrier's session token
 	remember      bool
@@ -265,4 +268,45 @@ func (r Result) Write(w http.ResponseWriter) {
 		Name: cookieName("flow", r.insecure), Value: "", Path: "/", MaxAge: -1,
 		Secure: !r.insecure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
+}
+
+// liveCountTx counts a user's live sessions, in tx.
+func (a *Auth) liveCountTx(tx *bolt.Tx, user UserID) (int, error) {
+	now := a.now().UnixNano()
+	n := 0
+	err := store.Scan(tx, store.SessionsByUser, store.Prefix([]byte(user)), func(k, _ []byte) error {
+		var rec storepb.Session
+		if err := store.Get(tx, store.Sessions, k[len(user)+1:], &rec); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		if rec.UserId == string(user) && a.liveAt(&rec, now) {
+			n++
+		}
+		return nil
+	})
+	return n, err
+}
+
+// FlowSessions lists the live sessions of a ready SignIn flow's user,
+// oldest first, so the app can ask which one Replace should end. Any other
+// flow, or one not ready, is ErrNotReady (§5.16.13).
+func (a *Auth) FlowSessions(ctx context.Context, token string) ([]Session, error) {
+	rec, err := a.loadFlow(secrets.Hash(token))
+	if err != nil {
+		return nil, err
+	}
+	if Purpose(rec.Purpose) != PurposeSignIn {
+		return nil, ErrNotReady
+	}
+	v, err := a.view(ctx, rec, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !v.ready || rec.UserId == "" {
+		return nil, ErrNotReady
+	}
+	return a.Sessions(ctx, UserID(rec.UserId))
 }

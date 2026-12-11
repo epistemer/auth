@@ -56,6 +56,10 @@ message Session {
   Client client = 13;
   bytes claims = 14; // JSON, as Claimer returned it
   int64 ended = 15;
+  // A34: the confirmation a Confirm's Finish left, until Spend uses it:
+  // the SHA-256 of its purpose and when it was made.
+  bytes confirm_purpose = 16;
+  int64 confirm_at = 17;
 }
 
 // Refresh is the value of refresh/<sha256(token)>.
@@ -115,6 +119,11 @@ message Flow {
   string unlinked_method = 20;
   Identity unlinked = 21;
   Factor pending_proof = 22;
+  // A34: a Confirm's purpose; the flow is a StepUp.
+  string confirm = 23;
+  // A38: a ProveAddress flow's address and its channel (auth.Channel).
+  string address = 24;
+  int32 address_channel = 25;
 }
 
 // Identity is an identity a module proved (issuer and subject), as Link
@@ -143,6 +152,15 @@ message Credential {
 message TOTPData {
   bytes sealed_secret = 1;
   int64 last_step = 2;
+}
+
+// PINData is a PIN credential's data (A35): the HMAC of the user's ID and
+// the PIN under the PIN key, the fingerprint of the key that made it, and
+// the wrong tries since the last right one.
+message PINData {
+  bytes mac = 1;
+  bytes key_id = 2;
+  uint32 failures = 3;
 }
 
 // RecoveryData is the recovery-code credential's data: one per user.

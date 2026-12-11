@@ -216,24 +216,28 @@ func (x *Client) GetUserAgent() string {
 
 // Session is the value of sessions/<id>.
 type Session struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	UserId        string                 `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	TokenHash     []byte                 `protobuf:"bytes,3,opt,name=token_hash,json=tokenHash,proto3" json:"token_hash,omitempty"`
-	Carrier       Carrier                `protobuf:"varint,4,opt,name=carrier,proto3,enum=auth.store.v1.Carrier" json:"carrier,omitempty"`
-	Verified      bool                   `protobuf:"varint,5,opt,name=verified,proto3" json:"verified,omitempty"`
-	Generation    uint32                 `protobuf:"varint,6,opt,name=generation,proto3" json:"generation,omitempty"`
-	Factors       []*Factor              `protobuf:"bytes,7,rep,name=factors,proto3" json:"factors,omitempty"`
-	DeviceId      string                 `protobuf:"bytes,8,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
-	Remembered    bool                   `protobuf:"varint,9,opt,name=remembered,proto3" json:"remembered,omitempty"`
-	Created       int64                  `protobuf:"varint,10,opt,name=created,proto3" json:"created,omitempty"`
-	Seen          int64                  `protobuf:"varint,11,opt,name=seen,proto3" json:"seen,omitempty"`
-	Expires       int64                  `protobuf:"varint,12,opt,name=expires,proto3" json:"expires,omitempty"` // the absolute end, session.lifetime after created
-	Client        *Client                `protobuf:"bytes,13,opt,name=client,proto3" json:"client,omitempty"`
-	Claims        []byte                 `protobuf:"bytes,14,opt,name=claims,proto3" json:"claims,omitempty"` // JSON, as Claimer returned it
-	Ended         int64                  `protobuf:"varint,15,opt,name=ended,proto3" json:"ended,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	UserId     string                 `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	TokenHash  []byte                 `protobuf:"bytes,3,opt,name=token_hash,json=tokenHash,proto3" json:"token_hash,omitempty"`
+	Carrier    Carrier                `protobuf:"varint,4,opt,name=carrier,proto3,enum=auth.store.v1.Carrier" json:"carrier,omitempty"`
+	Verified   bool                   `protobuf:"varint,5,opt,name=verified,proto3" json:"verified,omitempty"`
+	Generation uint32                 `protobuf:"varint,6,opt,name=generation,proto3" json:"generation,omitempty"`
+	Factors    []*Factor              `protobuf:"bytes,7,rep,name=factors,proto3" json:"factors,omitempty"`
+	DeviceId   string                 `protobuf:"bytes,8,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	Remembered bool                   `protobuf:"varint,9,opt,name=remembered,proto3" json:"remembered,omitempty"`
+	Created    int64                  `protobuf:"varint,10,opt,name=created,proto3" json:"created,omitempty"`
+	Seen       int64                  `protobuf:"varint,11,opt,name=seen,proto3" json:"seen,omitempty"`
+	Expires    int64                  `protobuf:"varint,12,opt,name=expires,proto3" json:"expires,omitempty"` // the absolute end, session.lifetime after created
+	Client     *Client                `protobuf:"bytes,13,opt,name=client,proto3" json:"client,omitempty"`
+	Claims     []byte                 `protobuf:"bytes,14,opt,name=claims,proto3" json:"claims,omitempty"` // JSON, as Claimer returned it
+	Ended      int64                  `protobuf:"varint,15,opt,name=ended,proto3" json:"ended,omitempty"`
+	// A34: the confirmation a Confirm's Finish left, until Spend uses it:
+	// the SHA-256 of its purpose and when it was made.
+	ConfirmPurpose []byte `protobuf:"bytes,16,opt,name=confirm_purpose,json=confirmPurpose,proto3" json:"confirm_purpose,omitempty"`
+	ConfirmAt      int64  `protobuf:"varint,17,opt,name=confirm_at,json=confirmAt,proto3" json:"confirm_at,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -367,6 +371,20 @@ func (x *Session) GetClaims() []byte {
 func (x *Session) GetEnded() int64 {
 	if x != nil {
 		return x.Ended
+	}
+	return 0
+}
+
+func (x *Session) GetConfirmPurpose() []byte {
+	if x != nil {
+		return x.ConfirmPurpose
+	}
+	return nil
+}
+
+func (x *Session) GetConfirmAt() int64 {
+	if x != nil {
+		return x.ConfirmAt
 	}
 	return 0
 }
@@ -579,6 +597,11 @@ type Flow struct {
 	UnlinkedMethod string    `protobuf:"bytes,20,opt,name=unlinked_method,json=unlinkedMethod,proto3" json:"unlinked_method,omitempty"`
 	Unlinked       *Identity `protobuf:"bytes,21,opt,name=unlinked,proto3" json:"unlinked,omitempty"`
 	PendingProof   *Factor   `protobuf:"bytes,22,opt,name=pending_proof,json=pendingProof,proto3" json:"pending_proof,omitempty"`
+	// A34: a Confirm's purpose; the flow is a StepUp.
+	Confirm string `protobuf:"bytes,23,opt,name=confirm,proto3" json:"confirm,omitempty"`
+	// A38: a ProveAddress flow's address and its channel (auth.Channel).
+	Address        string `protobuf:"bytes,24,opt,name=address,proto3" json:"address,omitempty"`
+	AddressChannel int32  `protobuf:"varint,25,opt,name=address_channel,json=addressChannel,proto3" json:"address_channel,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -765,6 +788,27 @@ func (x *Flow) GetPendingProof() *Factor {
 		return x.PendingProof
 	}
 	return nil
+}
+
+func (x *Flow) GetConfirm() string {
+	if x != nil {
+		return x.Confirm
+	}
+	return ""
+}
+
+func (x *Flow) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *Flow) GetAddressChannel() int32 {
+	if x != nil {
+		return x.AddressChannel
+	}
+	return 0
 }
 
 // Identity is an identity a module proved (issuer and subject), as Link
@@ -978,6 +1022,69 @@ func (x *TOTPData) GetLastStep() int64 {
 	return 0
 }
 
+// PINData is a PIN credential's data (A35): the HMAC of the user's ID and
+// the PIN under the PIN key, the fingerprint of the key that made it, and
+// the wrong tries since the last right one.
+type PINData struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Mac           []byte                 `protobuf:"bytes,1,opt,name=mac,proto3" json:"mac,omitempty"`
+	KeyId         []byte                 `protobuf:"bytes,2,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`
+	Failures      uint32                 `protobuf:"varint,3,opt,name=failures,proto3" json:"failures,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PINData) Reset() {
+	*x = PINData{}
+	mi := &file_auth_records_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PINData) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PINData) ProtoMessage() {}
+
+func (x *PINData) ProtoReflect() protoreflect.Message {
+	mi := &file_auth_records_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PINData.ProtoReflect.Descriptor instead.
+func (*PINData) Descriptor() ([]byte, []int) {
+	return file_auth_records_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *PINData) GetMac() []byte {
+	if x != nil {
+		return x.Mac
+	}
+	return nil
+}
+
+func (x *PINData) GetKeyId() []byte {
+	if x != nil {
+		return x.KeyId
+	}
+	return nil
+}
+
+func (x *PINData) GetFailures() uint32 {
+	if x != nil {
+		return x.Failures
+	}
+	return 0
+}
+
 // RecoveryData is the recovery-code credential's data: one per user.
 type RecoveryData struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -989,7 +1096,7 @@ type RecoveryData struct {
 
 func (x *RecoveryData) Reset() {
 	*x = RecoveryData{}
-	mi := &file_auth_records_proto_msgTypes[9]
+	mi := &file_auth_records_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1001,7 +1108,7 @@ func (x *RecoveryData) String() string {
 func (*RecoveryData) ProtoMessage() {}
 
 func (x *RecoveryData) ProtoReflect() protoreflect.Message {
-	mi := &file_auth_records_proto_msgTypes[9]
+	mi := &file_auth_records_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1014,7 +1121,7 @@ func (x *RecoveryData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoveryData.ProtoReflect.Descriptor instead.
 func (*RecoveryData) Descriptor() ([]byte, []int) {
-	return file_auth_records_proto_rawDescGZIP(), []int{9}
+	return file_auth_records_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RecoveryData) GetHashes() [][]byte {
@@ -1047,7 +1154,7 @@ type Device struct {
 
 func (x *Device) Reset() {
 	*x = Device{}
-	mi := &file_auth_records_proto_msgTypes[10]
+	mi := &file_auth_records_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1059,7 +1166,7 @@ func (x *Device) String() string {
 func (*Device) ProtoMessage() {}
 
 func (x *Device) ProtoReflect() protoreflect.Message {
-	mi := &file_auth_records_proto_msgTypes[10]
+	mi := &file_auth_records_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1072,7 +1179,7 @@ func (x *Device) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Device.ProtoReflect.Descriptor instead.
 func (*Device) Descriptor() ([]byte, []int) {
-	return file_auth_records_proto_rawDescGZIP(), []int{10}
+	return file_auth_records_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Device) GetId() string {
@@ -1145,7 +1252,7 @@ type Link struct {
 
 func (x *Link) Reset() {
 	*x = Link{}
-	mi := &file_auth_records_proto_msgTypes[11]
+	mi := &file_auth_records_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1157,7 +1264,7 @@ func (x *Link) String() string {
 func (*Link) ProtoMessage() {}
 
 func (x *Link) ProtoReflect() protoreflect.Message {
-	mi := &file_auth_records_proto_msgTypes[11]
+	mi := &file_auth_records_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1170,7 +1277,7 @@ func (x *Link) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Link.ProtoReflect.Descriptor instead.
 func (*Link) Descriptor() ([]byte, []int) {
-	return file_auth_records_proto_rawDescGZIP(), []int{11}
+	return file_auth_records_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Link) GetPurpose() int32 {
@@ -1246,7 +1353,7 @@ type Counter struct {
 
 func (x *Counter) Reset() {
 	*x = Counter{}
-	mi := &file_auth_records_proto_msgTypes[12]
+	mi := &file_auth_records_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1258,7 +1365,7 @@ func (x *Counter) String() string {
 func (*Counter) ProtoMessage() {}
 
 func (x *Counter) ProtoReflect() protoreflect.Message {
-	mi := &file_auth_records_proto_msgTypes[12]
+	mi := &file_auth_records_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1271,7 +1378,7 @@ func (x *Counter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Counter.ProtoReflect.Descriptor instead.
 func (*Counter) Descriptor() ([]byte, []int) {
-	return file_auth_records_proto_rawDescGZIP(), []int{12}
+	return file_auth_records_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Counter) GetFailures() uint32 {
@@ -1321,7 +1428,7 @@ type AccessGroup struct {
 
 func (x *AccessGroup) Reset() {
 	*x = AccessGroup{}
-	mi := &file_auth_records_proto_msgTypes[13]
+	mi := &file_auth_records_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1333,7 +1440,7 @@ func (x *AccessGroup) String() string {
 func (*AccessGroup) ProtoMessage() {}
 
 func (x *AccessGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_auth_records_proto_msgTypes[13]
+	mi := &file_auth_records_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1346,7 +1453,7 @@ func (x *AccessGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccessGroup.ProtoReflect.Descriptor instead.
 func (*AccessGroup) Descriptor() ([]byte, []int) {
-	return file_auth_records_proto_rawDescGZIP(), []int{13}
+	return file_auth_records_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AccessGroup) GetId() string {
@@ -1386,7 +1493,7 @@ const file_auth_records_proto_rawDesc = "" +
 	"\x06Client\x12\x12\n" +
 	"\x04addr\x18\x01 \x01(\fR\x04addr\x12\x1d\n" +
 	"\n" +
-	"user_agent\x18\x02 \x01(\tR\tuserAgent\"\xd2\x03\n" +
+	"user_agent\x18\x02 \x01(\tR\tuserAgent\"\x9a\x04\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x1d\n" +
@@ -1408,7 +1515,10 @@ const file_auth_records_proto_rawDesc = "" +
 	"\aexpires\x18\f \x01(\x03R\aexpires\x12-\n" +
 	"\x06client\x18\r \x01(\v2\x15.auth.store.v1.ClientR\x06client\x12\x16\n" +
 	"\x06claims\x18\x0e \x01(\fR\x06claims\x12\x14\n" +
-	"\x05ended\x18\x0f \x01(\x03R\x05ended\"\x9c\x01\n" +
+	"\x05ended\x18\x0f \x01(\x03R\x05ended\x12'\n" +
+	"\x0fconfirm_purpose\x18\x10 \x01(\fR\x0econfirmPurpose\x12\x1d\n" +
+	"\n" +
+	"confirm_at\x18\x11 \x01(\x03R\tconfirmAt\"\x9c\x01\n" +
 	"\aRefresh\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
@@ -1423,7 +1533,7 @@ const file_auth_records_proto_rawDesc = "" +
 	"\x04sent\x18\x04 \x01(\x03R\x04sent\x12\x18\n" +
 	"\aexpires\x18\x05 \x01(\x03R\aexpires\x12\x14\n" +
 	"\x05tries\x18\x06 \x01(\rR\x05tries\x12\x14\n" +
-	"\x05burnt\x18\a \x01(\bR\x05burnt\"\xac\b\n" +
+	"\x05burnt\x18\a \x01(\bR\x05burnt\"\x89\t\n" +
 	"\x04Flow\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\x05R\apurpose\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x1b\n" +
@@ -1450,7 +1560,10 @@ const file_auth_records_proto_rawDesc = "" +
 	"\brefusals\x18\x13 \x03(\v2!.auth.store.v1.Flow.RefusalsEntryR\brefusals\x12'\n" +
 	"\x0funlinked_method\x18\x14 \x01(\tR\x0eunlinkedMethod\x123\n" +
 	"\bunlinked\x18\x15 \x01(\v2\x17.auth.store.v1.IdentityR\bunlinked\x12:\n" +
-	"\rpending_proof\x18\x16 \x01(\v2\x15.auth.store.v1.FactorR\fpendingProof\x1a>\n" +
+	"\rpending_proof\x18\x16 \x01(\v2\x15.auth.store.v1.FactorR\fpendingProof\x12\x18\n" +
+	"\aconfirm\x18\x17 \x01(\tR\aconfirm\x12\x18\n" +
+	"\aaddress\x18\x18 \x01(\tR\aaddress\x12'\n" +
+	"\x0faddress_channel\x18\x19 \x01(\x05R\x0eaddressChannel\x1a>\n" +
 	"\x10MethodStateEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\x1a=\n" +
@@ -1475,7 +1588,11 @@ const file_auth_records_proto_rawDesc = "" +
 	"\x04used\x18\x06 \x01(\x03R\x04used\"L\n" +
 	"\bTOTPData\x12#\n" +
 	"\rsealed_secret\x18\x01 \x01(\fR\fsealedSecret\x12\x1b\n" +
-	"\tlast_step\x18\x02 \x01(\x03R\blastStep\":\n" +
+	"\tlast_step\x18\x02 \x01(\x03R\blastStep\"N\n" +
+	"\aPINData\x12\x10\n" +
+	"\x03mac\x18\x01 \x01(\fR\x03mac\x12\x15\n" +
+	"\x06key_id\x18\x02 \x01(\fR\x05keyId\x12\x1a\n" +
+	"\bfailures\x18\x03 \x01(\rR\bfailures\":\n" +
 	"\fRecoveryData\x12\x16\n" +
 	"\x06hashes\x18\x01 \x03(\fR\x06hashes\x12\x12\n" +
 	"\x04used\x18\x02 \x03(\bR\x04used\"\xae\x01\n" +
@@ -1526,7 +1643,7 @@ func file_auth_records_proto_rawDescGZIP() []byte {
 }
 
 var file_auth_records_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_auth_records_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_auth_records_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_auth_records_proto_goTypes = []any{
 	(Carrier)(0),         // 0: auth.store.v1.Carrier
 	(*Factor)(nil),       // 1: auth.store.v1.Factor
@@ -1538,14 +1655,15 @@ var file_auth_records_proto_goTypes = []any{
 	(*Identity)(nil),     // 7: auth.store.v1.Identity
 	(*Credential)(nil),   // 8: auth.store.v1.Credential
 	(*TOTPData)(nil),     // 9: auth.store.v1.TOTPData
-	(*RecoveryData)(nil), // 10: auth.store.v1.RecoveryData
-	(*Device)(nil),       // 11: auth.store.v1.Device
-	(*Link)(nil),         // 12: auth.store.v1.Link
-	(*Counter)(nil),      // 13: auth.store.v1.Counter
-	(*AccessGroup)(nil),  // 14: auth.store.v1.AccessGroup
-	nil,                  // 15: auth.store.v1.Flow.MethodStateEntry
-	nil,                  // 16: auth.store.v1.Flow.ChallengesEntry
-	nil,                  // 17: auth.store.v1.Flow.RefusalsEntry
+	(*PINData)(nil),      // 10: auth.store.v1.PINData
+	(*RecoveryData)(nil), // 11: auth.store.v1.RecoveryData
+	(*Device)(nil),       // 12: auth.store.v1.Device
+	(*Link)(nil),         // 13: auth.store.v1.Link
+	(*Counter)(nil),      // 14: auth.store.v1.Counter
+	(*AccessGroup)(nil),  // 15: auth.store.v1.AccessGroup
+	nil,                  // 16: auth.store.v1.Flow.MethodStateEntry
+	nil,                  // 17: auth.store.v1.Flow.ChallengesEntry
+	nil,                  // 18: auth.store.v1.Flow.RefusalsEntry
 }
 var file_auth_records_proto_depIdxs = []int32{
 	0,  // 0: auth.store.v1.Session.carrier:type_name -> auth.store.v1.Carrier
@@ -1554,9 +1672,9 @@ var file_auth_records_proto_depIdxs = []int32{
 	0,  // 3: auth.store.v1.Flow.carrier:type_name -> auth.store.v1.Carrier
 	1,  // 4: auth.store.v1.Flow.proofs:type_name -> auth.store.v1.Factor
 	5,  // 5: auth.store.v1.Flow.codes:type_name -> auth.store.v1.CodeState
-	15, // 6: auth.store.v1.Flow.method_state:type_name -> auth.store.v1.Flow.MethodStateEntry
-	16, // 7: auth.store.v1.Flow.challenges:type_name -> auth.store.v1.Flow.ChallengesEntry
-	17, // 8: auth.store.v1.Flow.refusals:type_name -> auth.store.v1.Flow.RefusalsEntry
+	16, // 6: auth.store.v1.Flow.method_state:type_name -> auth.store.v1.Flow.MethodStateEntry
+	17, // 7: auth.store.v1.Flow.challenges:type_name -> auth.store.v1.Flow.ChallengesEntry
+	18, // 8: auth.store.v1.Flow.refusals:type_name -> auth.store.v1.Flow.RefusalsEntry
 	7,  // 9: auth.store.v1.Flow.unlinked:type_name -> auth.store.v1.Identity
 	1,  // 10: auth.store.v1.Flow.pending_proof:type_name -> auth.store.v1.Factor
 	11, // [11:11] is the sub-list for method output_type
@@ -1577,7 +1695,7 @@ func file_auth_records_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_auth_records_proto_rawDesc), len(file_auth_records_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

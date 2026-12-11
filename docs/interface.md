@@ -1776,7 +1776,9 @@ proves anything.
 1. `Propose` stores the action, its subject, its data, who proposed and
    when, in `approval_proposals`, and returns its id. It refuses (with an
    error for the code, not for people) an empty action or subject type, no
-   proposer, a name or id over 200 bytes, or one with a control character.
+   proposer, a name or id over 200 bytes, or one with a control character
+   (Unicode's Cc: C0, DEL and C1). An actor, proposing or deciding, needs
+   both a kind and an id: one with an empty id is no one.
 2. Whoever approves is never whoever proposed: `Approve` by the same actor
    (the same kind and the same id) is `ErrSamePerson`, and the proposal
    still waits. The table refuses it too, by a check, whatever code writes

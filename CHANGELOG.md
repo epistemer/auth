@@ -4,7 +4,10 @@ All notable changes to this module and its nested modules (`authschema`, `approv
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [approval/v0.1.0] - 2026-12-11
+
+Only the nested module `approval` is tagged; the root is v0.7.0.
+Reviewed before the tag ([review 0031](docs/reviews/0031-a39-approval.md)).
 
 ### Added
 - `auth/approval` (A39, neozp#24), a nested module: an action that waits
@@ -14,6 +17,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
   that hears each event for the app's audit trail (neozp ADR 0003); `Schema` is the
   table for one of the app's migrations, with a check and a trigger that
   keep the proposer from approving and a decision final.
+
+### Fixed (before the tag, from the review)
+- Names, ids and reasons refuse every Unicode control character, C1
+  included; a reason still takes a line break and a tab.
+- An actor, proposing or deciding, needs an id as well as a kind.
+
+## [v0.7.0] - 2026-12-11
+
+The root module, tagged on #46's merge. `accesspg` is tagged once it
+requires v0.7.0 with no replace.
+
+### Added
 - `auth/accesspg` (A40), a nested module: `auth/access`'s groups, grants and
   memberships in the app's PostgreSQL, every method on the `Querier` it is
   given (the app's `pgx.Tx`, or the pool), so a change of power commits with

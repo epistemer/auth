@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/epistemer/errors"
@@ -159,7 +160,7 @@ func (s *Proposals) Propose(ctx context.Context, tx pgx.Tx, p Proposal) (int64, 
 	case !name(p.Subject.Type) || !id(p.Subject.ID):
 		return 0, errors.New("approval: Propose needs a subject type of 1 to 200 bytes and an id of up to 200")
 	case !actor(p.By):
-		return 0, errors.New("approval: Propose needs who proposes")
+		return 0, errors.New("approval: Propose needs who proposes: a kind and an id of 1 to 200 bytes")
 	}
 	p.At = s.now()
 	err := tx.QueryRow(ctx, `insert into approval_proposals
@@ -287,13 +288,16 @@ func list(ctx context.Context, q Querier, sql string, args ...any) ([]Proposal, 
 	return out, nil
 }
 
-func actor(a Actor) bool { return name(a.Kind) && id(a.ID) }
+// actor is someone: a kind and an id, neither empty, so an app that lost
+// who is asking can't decide as no one.
+func actor(a Actor) bool { return name(a.Kind) && name(a.ID) }
 
 func name(s string) bool { return s != "" && len(s) <= maxName && text(s, false) }
 
 func id(s string) bool { return len(s) <= maxName && text(s, false) }
 
-// text is UTF-8 with no control character; a reason may also break lines.
+// text is UTF-8 with no control character (Unicode's Cc: C0, DEL and C1);
+// a reason may also break lines and hold tabs.
 func text(s string, lines bool) bool {
 	if !utf8.ValidString(s) {
 		return false
@@ -302,6 +306,6 @@ func text(s string, lines bool) bool {
 		if lines && (r == '\n' || r == '\t') {
 			return false
 		}
-		return r < 0x20 || r == 0x7f
+		return unicode.IsControl(r)
 	})
 }

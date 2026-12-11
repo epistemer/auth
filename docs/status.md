@@ -3,6 +3,22 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11: A39 reviewed; `approval/v0.1.0`
+
+- **Asked by you:** the second-model review `auth/approval` owed, on one of
+  Copilot's cheaper models; fix what's real; tag if it passes.
+- **Reviewed** by MAI Code 2 Flash. It was calibrated with a bug planted
+  in the row lock, and found it. The tests ran against PostgreSQL 16, and
+  breaking each enforcement fails one of them
+  ([review 0031](reviews/0031-a39-approval.md)).
+- **Fixed** (rule 1 now says so):
+  - C1 control characters got through as names, ids and reasons.
+  - An actor with an empty id could propose or decide.
+- **Not taken:** text constraints in the table, a guard on the update,
+  and refusing bidi marks. The review record gives why.
+- **Released:** `approval/v0.1.0`, once this PR merges.
+- **Next:** the payments app moves onto it.
+
 ## 2026-12-11: A40, access in PostgreSQL (M11.1)
 
 - **Asked by you:** [neozp#30](https://github.com/epistemer/neozp/issues/30),
@@ -31,6 +47,7 @@ taken for you, what's next, and what's waiting on you.
   racing removals could empty root. Writes now open their own transaction.
 - **Next:** M11.2, release v0.7.0, then `accesspg/v0.1.0` with no replace.
 - **Waiting on you:** nothing.
+
 
 ## 2026-12-11: A39, second approval (`auth/approval`)
 

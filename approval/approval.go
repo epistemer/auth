@@ -14,9 +14,8 @@
 //	// carry p out in tx; an error rolls the approval back with it
 //
 // Every method runs in the app's own PostgreSQL transaction, which it is
-// given as a DB (a pgx.Tx, or anything with the same three methods, such as
-// sqlc's DBTX). An approval, the change it lets through and its line in the
-// app's audit trail commit together or not at all.
+// given as a pgx.Tx. An approval, the change it lets through and its line in
+// the app's audit trail (through a Recorder) commit together or not at all.
 //
 // The package keeps the proposals and enforces one rule: whoever approves
 // is never whoever proposed. Which actions need a second person, who may
@@ -37,7 +36,6 @@ import (
 
 	"github.com/epistemer/errors"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Schema creates the table, its indexes and the trigger that keeps a
@@ -63,13 +61,39 @@ const (
 	maxOpen   = 1000
 )
 
-// DB is what the package needs of the app's transaction. pgx.Tx has it, and
-// so do sqlc's DBTX, *pgx.Conn and *pgxpool.Pool; give it the transaction,
-// since Approve and Reject lock the proposal they close.
-type DB interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+// Writes take the app's transaction, a pgx.Tx, so a proposal or a decision
+// can't be made outside the transaction that carries the action out. Reads
+// take a Querier: the transaction, or a pool, a connection or sqlc's DBTX.
+type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Recorder hears each proposal and decision, in the same transaction, so the
+// app can write it to its audit trail (neozp ADR 0003). An error from it
+// fails the call, and the app's transaction rolls back with it.
+type Recorder interface {
+	Record(ctx context.Context, tx pgx.Tx, e Event) error
+}
+
+// EventKind is what happened to a proposal. Its text is the action an audit
+// trail records.
+type EventKind string
+
+// The kinds of event.
+const (
+	Proposed  EventKind = "approval.propose"
+	Approved  EventKind = "approval.approve"
+	Rejected  EventKind = "approval.reject"
+	Withdrawn EventKind = "approval.withdraw" // rejected by whoever proposed
+)
+
+// Event is one proposal or decision, for a Recorder.
+type Event struct {
+	Kind     EventKind
+	Proposal Proposal // as proposed, with its id
+	By       Actor    // who proposed or decided
+	Reason   string   // a rejection's or withdrawal's
+	At       time.Time
 }
 
 // Actor is who proposes or decides: a kind the app chooses ("staff",
@@ -98,7 +122,8 @@ type Proposal struct {
 
 // Proposals keeps proposals in the app's database.
 type Proposals struct {
-	now func() time.Time
+	now      func() time.Time
+	recorder Recorder
 }
 
 // Option configures New.
@@ -108,6 +133,12 @@ type Option func(*Proposals)
 // is time.Now.
 func WithClock(now func() time.Time) Option {
 	return func(s *Proposals) { s.now = now }
+}
+
+// WithRecorder hands each proposal and decision to r, in the same
+// transaction; the default records nothing.
+func WithRecorder(r Recorder) Option {
+	return func(s *Proposals) { s.recorder = r }
 }
 
 // New returns the proposals. It holds no connection: each call is given the
@@ -121,7 +152,7 @@ func New(opts ...Option) *Proposals {
 }
 
 // Propose records an action waiting for a second person and returns its id.
-func (s *Proposals) Propose(ctx context.Context, db DB, p Proposal) (int64, error) {
+func (s *Proposals) Propose(ctx context.Context, tx pgx.Tx, p Proposal) (int64, error) {
 	switch {
 	case !name(p.Action):
 		return 0, errors.New("approval: Propose needs an action of 1 to 200 bytes of text")
@@ -130,15 +161,18 @@ func (s *Proposals) Propose(ctx context.Context, db DB, p Proposal) (int64, erro
 	case !actor(p.By):
 		return 0, errors.New("approval: Propose needs who proposes")
 	}
-	var out int64
-	err := db.QueryRow(ctx, `insert into approval_proposals
+	p.At = s.now()
+	err := tx.QueryRow(ctx, `insert into approval_proposals
 		(action, subject_type, subject_id, data, by_kind, by_id, at)
 		values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-		p.Action, p.Subject.Type, p.Subject.ID, p.Data, p.By.Kind, p.By.ID, s.now()).Scan(&out)
+		p.Action, p.Subject.Type, p.Subject.ID, p.Data, p.By.Kind, p.By.ID, p.At).Scan(&p.ID)
 	if err != nil {
 		return 0, fmt.Errorf("approval: propose: %w", err)
 	}
-	return out, nil
+	if err := s.record(ctx, tx, Event{Kind: Proposed, Proposal: p, By: p.By, At: p.At}); err != nil {
+		return 0, err
+	}
+	return p.ID, nil
 }
 
 // Approve closes a waiting proposal in favour and returns it, so the app
@@ -147,25 +181,25 @@ func (s *Proposals) Propose(ctx context.Context, db DB, p Proposal) (int64, erro
 // (ErrNotWaiting). If the app then can't carry the action out, or finds it
 // isn't one this call may approve, it returns an error and rolls the
 // transaction back, and the proposal is still waiting.
-func (s *Proposals) Approve(ctx context.Context, db DB, id int64, by Actor) (Proposal, error) {
-	return s.close(ctx, db, id, by, true, "")
+func (s *Proposals) Approve(ctx context.Context, tx pgx.Tx, id int64, by Actor) (Proposal, error) {
+	return s.close(ctx, tx, id, by, true, "")
 }
 
 // Reject closes a waiting proposal against it, with a reason that may be
 // empty, and returns it. The person who proposed may reject their own:
 // that is withdrawing it.
-func (s *Proposals) Reject(ctx context.Context, db DB, id int64, by Actor, reason string) (Proposal, error) {
+func (s *Proposals) Reject(ctx context.Context, tx pgx.Tx, id int64, by Actor, reason string) (Proposal, error) {
 	if utf8.RuneCountInString(reason) > maxReason || !text(reason, true) {
 		return Proposal{}, ErrReason
 	}
-	return s.close(ctx, db, id, by, false, reason)
+	return s.close(ctx, tx, id, by, false, reason)
 }
 
-func (s *Proposals) close(ctx context.Context, db DB, id int64, by Actor, approved bool, reason string) (Proposal, error) {
+func (s *Proposals) close(ctx context.Context, tx pgx.Tx, id int64, by Actor, approved bool, reason string) (Proposal, error) {
 	if !actor(by) {
 		return Proposal{}, errors.New("approval: a decision needs who decides")
 	}
-	p, err := scan(db.QueryRow(ctx, "select "+columns+` from approval_proposals
+	p, err := scan(tx.QueryRow(ctx, "select "+columns+` from approval_proposals
 		where id = $1 and closed_at is null for update`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Proposal{}, ErrNotWaiting
@@ -176,19 +210,40 @@ func (s *Proposals) close(ctx context.Context, db DB, id int64, by Actor, approv
 	if approved && p.By == by {
 		return Proposal{}, ErrSamePerson
 	}
-	_, err = db.Exec(ctx, `update approval_proposals
+	at := s.now()
+	_, err = tx.Exec(ctx, `update approval_proposals
 		set closed_at = $2, approved = $3, closed_kind = $4, closed_id = $5, reason = $6
-		where id = $1`, id, s.now(), approved, by.Kind, by.ID, reason)
+		where id = $1`, id, at, approved, by.Kind, by.ID, reason)
 	if err != nil {
 		return Proposal{}, fmt.Errorf("approval: close proposal: %w", err)
+	}
+	kind := Approved
+	switch {
+	case !approved && p.By == by:
+		kind = Withdrawn
+	case !approved:
+		kind = Rejected
+	}
+	if err := s.record(ctx, tx, Event{Kind: kind, Proposal: p, By: by, Reason: reason, At: at}); err != nil {
+		return Proposal{}, err
 	}
 	return p, nil
 }
 
+func (s *Proposals) record(ctx context.Context, tx pgx.Tx, e Event) error {
+	if s.recorder == nil {
+		return nil
+	}
+	if err := s.recorder.Record(ctx, tx, e); err != nil {
+		return fmt.Errorf("approval: record %s: %w", e.Kind, err)
+	}
+	return nil
+}
+
 // Waiting returns the open proposals about a subject, oldest first, so an
 // app can refuse a second proposal for the same thing.
-func (s *Proposals) Waiting(ctx context.Context, db DB, subject Subject) ([]Proposal, error) {
-	return list(ctx, db, "select "+columns+` from approval_proposals
+func (s *Proposals) Waiting(ctx context.Context, q Querier, subject Subject) ([]Proposal, error) {
+	return list(ctx, q, "select "+columns+` from approval_proposals
 		where subject_type = $1 and subject_id = $2 and closed_at is null order by id`,
 		subject.Type, subject.ID)
 }
@@ -196,11 +251,11 @@ func (s *Proposals) Waiting(ctx context.Context, db DB, subject Subject) ([]Prop
 // Open returns up to limit open proposals, oldest first, leaving out those
 // that except proposed: what a person could be asked to decide. limit is 1
 // to 1000.
-func (s *Proposals) Open(ctx context.Context, db DB, except Actor, limit int) ([]Proposal, error) {
+func (s *Proposals) Open(ctx context.Context, q Querier, except Actor, limit int) ([]Proposal, error) {
 	if limit < 1 || limit > maxOpen {
 		return nil, errors.New("approval: Open takes a limit of 1 to 1000")
 	}
-	return list(ctx, db, "select "+columns+` from approval_proposals
+	return list(ctx, q, "select "+columns+` from approval_proposals
 		where closed_at is null and (by_kind, by_id) is distinct from ($1, $2)
 		order by at, id limit $3`, except.Kind, except.ID, limit)
 }
@@ -212,8 +267,8 @@ func scan(row pgx.Row) (p Proposal, err error) {
 	return p, err
 }
 
-func list(ctx context.Context, db DB, sql string, args ...any) ([]Proposal, error) {
-	rows, err := db.Query(ctx, sql, args...)
+func list(ctx context.Context, q Querier, sql string, args ...any) ([]Proposal, error) {
+	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("approval: list proposals: %w", err)
 	}

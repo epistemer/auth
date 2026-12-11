@@ -27,8 +27,15 @@ database and enforces one rule: whoever approves is never whoever proposed.
   do what, beside `auth/access` and the step-up an approver often needs. As
   a nested module it imports no other part of auth, and auth's core gains
   no PostgreSQL dependency (ADR 0004).
-- **The transaction.** Every method takes a `DB`, the three methods pgx's
-  `Tx` and sqlc's `DBTX` share. The package holds no connection.
+- **The transaction.** Every write takes the app's `pgx.Tx`, so it can't
+  happen outside the transaction that carries the action out; reads take a
+  `Querier` (the transaction, a pool or sqlc's `DBTX`). The package holds no
+  connection.
+- **The audit trail.** neozp ADR 0003's seam: the package declares a
+  `Recorder`, hands it each proposal and decision (`approval.propose`,
+  `approval.approve`, `approval.reject`, `approval.withdraw`) in the same
+  transaction, and fails the call when it fails. It imports no audit
+  package; the app's recorder writes the trail.
 - **Who and what.** `Actor{Kind, ID}` and `Subject{Type, ID}` are strings
   the app chooses, so staff, customers, jobs and any id type fit. Two
   actors are the same person when both parts are equal.

@@ -970,11 +970,31 @@ change it lets through and the app's audit line commit or roll back
 together. It imports no other part of auth.
 
 ```go
-// DB is the app's transaction: pgx.Tx, sqlc's DBTX, *pgx.Conn or *pgxpool.Pool.
-type DB interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+// Writes take the app's pgx.Tx; reads take a Querier (the tx, a pool, sqlc's DBTX).
+type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Recorder hears each proposal and decision in the same transaction, for the
+// app's audit trail (neozp ADR 0003); its error fails the call.
+type Recorder interface {
+	Record(ctx context.Context, tx pgx.Tx, e Event) error
+}
+
+type EventKind string // its text is the audit trail's action
+const (
+	Proposed  EventKind = "approval.propose"
+	Approved  EventKind = "approval.approve"
+	Rejected  EventKind = "approval.reject"
+	Withdrawn EventKind = "approval.withdraw" // rejected by whoever proposed
+)
+
+type Event struct {
+	Kind     EventKind
+	Proposal Proposal // as proposed, with its id
+	By       Actor    // who proposed or decided
+	Reason   string
+	At       time.Time
 }
 
 type Actor struct{ Kind, ID string }   // who proposes or decides
@@ -993,12 +1013,13 @@ var Schema string // the table, for one of the app's migrations
 
 func New(opts ...Option) *Proposals
 func WithClock(now func() time.Time) Option
+func WithRecorder(r Recorder) Option
 
-func (s *Proposals) Propose(ctx context.Context, db DB, p Proposal) (int64, error)
-func (s *Proposals) Approve(ctx context.Context, db DB, id int64, by Actor) (Proposal, error)
-func (s *Proposals) Reject(ctx context.Context, db DB, id int64, by Actor, reason string) (Proposal, error)
-func (s *Proposals) Waiting(ctx context.Context, db DB, subject Subject) ([]Proposal, error)
-func (s *Proposals) Open(ctx context.Context, db DB, except Actor, limit int) ([]Proposal, error)
+func (s *Proposals) Propose(ctx context.Context, tx pgx.Tx, p Proposal) (int64, error)
+func (s *Proposals) Approve(ctx context.Context, tx pgx.Tx, id int64, by Actor) (Proposal, error)
+func (s *Proposals) Reject(ctx context.Context, tx pgx.Tx, id int64, by Actor, reason string) (Proposal, error)
+func (s *Proposals) Waiting(ctx context.Context, q Querier, subject Subject) ([]Proposal, error)
+func (s *Proposals) Open(ctx context.Context, q Querier, except Actor, limit int) ([]Proposal, error)
 
 var ErrSamePerson, ErrNotWaiting, ErrReason // the errors people see
 ```
@@ -1710,6 +1731,13 @@ proves anything.
 7. The package stores no secret. `Data` is shown to whoever may decide, so
    a secret the action needs is kept elsewhere by the app until the
    decision.
+8. With `WithRecorder`, each proposal and decision is handed to the
+   recorder in the same transaction, after it is written: `Proposed`,
+   `Approved`, `Rejected`, or `Withdrawn` when whoever proposed rejects
+   their own. An error from the recorder fails the call, so the app's
+   transaction rolls back with nothing kept. The package doesn't import an
+   audit package: the app's recorder writes the event to its trail (neozp
+   ADR 0003's seam).
 
 ## 6. Examples
 
@@ -2169,4 +2197,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A36 | 2026-12-11 | §4.14, §5.16.12–15 | neozp D18: `session.max`, a cap on a user's live sessions that a sign-in's `Finish` enforces. Adds `FlowSessions`, `Replace` and `ErrSessionLimit`, and `Flow.NewDevice` |
 | A37 | 2026-12-11 | §4.14, §5.16.16 | neozp D18: `SignOutRefresh` ends a bearer session from its refresh token, for a client whose access token has expired |
 | A38 | 2026-12-11 | §4.14, §5.16.17–20 | neozp D18: `ProveAddress` proves control of an address that no user need hold: `PurposeAddress`, `MsgAddressCode`, `Result.Address`, `Result.Channel` and `ErrBadAddress`. Its sends are also capped per client address. The four new settings are optional getters, so `auth.Config` is unchanged |
-| A39 | 2026-12-11 | §4.15, §5.17 | neozp#24: a nested module `auth/approval`, a second person's approval of an action, in the app's PostgreSQL transaction: `Propose`, `Approve` (never by the proposer), `Reject` (the proposer's own is a withdrawal), `Waiting`, `Open`, and `Schema` for the app's migration ([ADR 0013](adr/0013-second-approval.md)). Additive, so this package's call under neozp D19 |
+| A39 | 2026-12-11 | §4.15, §5.17 | neozp#24: a nested module `auth/approval`, a second person's approval of an action, in the app's PostgreSQL transaction: `Propose`, `Approve` (never by the proposer), `Reject` (the proposer's own is a withdrawal), `Waiting`, `Open`, a `Recorder` for the app's audit trail, and `Schema` for the app's migration ([ADR 0013](adr/0013-second-approval.md)). Additive, so this package's call under neozp D19 |

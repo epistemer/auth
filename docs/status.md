@@ -11,7 +11,8 @@ taken for you, what's next, and what's waiting on you.
 - **Landed** ([ADR 0013](adr/0013-second-approval.md), interface §4.15 and
   §5.17): a nested module, `auth/approval`, in the app's PostgreSQL
   transaction. `Propose`, `Approve` (never the proposer), `Reject` (the
-  proposer's own is a withdrawal), `Waiting`, `Open`, and `Schema` for the
+  proposer's own is a withdrawal), `Waiting`, `Open`, a `Recorder` for the
+  app's audit trail (neozp ADR 0003's seam), and `Schema` for the
   app's migration, whose check and trigger keep the rule and keep a
   decision final.
 - **Tests:** every rule of §5.17 has one, against PostgreSQL

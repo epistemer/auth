@@ -10,7 +10,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `auth/approval` (A39, neozp#24), a nested module: an action that waits
   for a second person, in the app's PostgreSQL transaction. `Propose`,
   `Approve` (refused to the proposer, `ErrSamePerson`), `Reject` (the
-  proposer's own is a withdrawal), `Waiting` and `Open`; `Schema` is the
+  proposer's own is a withdrawal), `Waiting`, `Open`, and a `Recorder`
+  that hears each event for the app's audit trail (neozp ADR 0003); `Schema` is the
   table for one of the app's migrations, with a check and a trigger that
   keep the proposer from approving and a decision final.
 

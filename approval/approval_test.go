@@ -423,3 +423,89 @@ func TestProposeNeeds(t *testing.T) {
 		t.Fatal("Approve took no one")
 	}
 }
+
+// events is a Recorder that keeps what it hears, and fails when told to.
+type events struct {
+	got  []approval.Event
+	fail error
+}
+
+func (r *events) Record(_ context.Context, _ pgx.Tx, e approval.Event) error {
+	if r.fail != nil {
+		return r.fail
+	}
+	r.got = append(r.got, e)
+	return nil
+}
+
+// §5.17.8: a Recorder hears each proposal and decision, in the transaction.
+func TestRecorder(t *testing.T) {
+	c, _ := open(t)
+	clk := &clock{start}
+	rec := &events{}
+	s := approval.New(approval.WithClock(clk.now), approval.WithRecorder(rec))
+	ctx := context.Background()
+	approved := propose(t, c, s, ann)
+	rejected := propose(t, c, s, ann)
+	withdrawn := propose(t, c, s, ann)
+	clk.t = start.Add(time.Hour)
+	for _, f := range []func(tx pgx.Tx) error{
+		func(tx pgx.Tx) error { _, err := s.Approve(ctx, tx, approved, bob); return err },
+		func(tx pgx.Tx) error { _, err := s.Reject(ctx, tx, rejected, bob, "too high"); return err },
+		func(tx pgx.Tx) error { _, err := s.Reject(ctx, tx, withdrawn, ann, "mine"); return err },
+	} {
+		if err := inTx(t, c, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []struct {
+		kind approval.EventKind
+		id   int64
+		by   approval.Actor
+		at   time.Time
+	}{
+		{approval.Proposed, approved, ann, start},
+		{approval.Proposed, rejected, ann, start},
+		{approval.Proposed, withdrawn, ann, start},
+		{approval.Approved, approved, bob, start.Add(time.Hour)},
+		{approval.Rejected, rejected, bob, start.Add(time.Hour)},
+		{approval.Withdrawn, withdrawn, ann, start.Add(time.Hour)},
+	}
+	if len(rec.got) != len(want) {
+		t.Fatalf("heard %d events: %+v", len(rec.got), rec.got)
+	}
+	for i, w := range want {
+		e := rec.got[i]
+		if e.Kind != w.kind || e.Proposal.ID != w.id || e.By != w.by || !e.At.Equal(w.at) ||
+			e.Proposal.Subject != shop || e.Proposal.By != ann || e.Proposal.Action != "pricing.publish" {
+			t.Errorf("event %d = %+v, want %+v", i, e, w)
+		}
+	}
+	if rec.got[4].Reason != "too high" || rec.got[5].Reason != "mine" {
+		t.Errorf("reasons = %q, %q", rec.got[4].Reason, rec.got[5].Reason)
+	}
+}
+
+// §5.17.8: a Recorder that fails fails the call, so nothing is kept.
+func TestRecorderFails(t *testing.T) {
+	c, _ := open(t)
+	rec := &events{}
+	s := approval.New(approval.WithRecorder(rec))
+	ctx := context.Background()
+	id := propose(t, c, s, ann)
+	rec.fail = errors.New("the trail is down")
+	err := inTx(t, c, func(tx pgx.Tx) error { _, err := s.Approve(ctx, tx, id, bob); return err })
+	if !errors.Is(err, rec.fail) {
+		t.Fatalf("Approve = %v, want the recorder's error", err)
+	}
+	err = inTx(t, c, func(tx pgx.Tx) error {
+		_, err := s.Propose(ctx, tx, approval.Proposal{Action: "a", Subject: shop, By: ann})
+		return err
+	})
+	if !errors.Is(err, rec.fail) {
+		t.Fatalf("Propose = %v, want the recorder's error", err)
+	}
+	if ps := waiting(t, c, s); len(ps) != 1 || ps[0].ID != id {
+		t.Fatalf("Waiting = %+v, want only the first proposal, still waiting", ps)
+	}
+}

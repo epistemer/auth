@@ -1,6 +1,6 @@
-# ADR 0013: access's groups in the app's PostgreSQL
+# ADR 0014: access's groups in the app's PostgreSQL
 
-- Status: accepted 2026-12-11 (amendment A39; additive, this package's call
+- Status: accepted 2026-12-11 (amendment A40; additive, this package's call
   under neozp D19)
 - Source: [neozp#30](https://github.com/epistemer/neozp/issues/30)
 
@@ -70,5 +70,5 @@ and rules as `auth/access` over three tables in the app's database.
   `accesspg` doesn't read bbolt.
 - Auditing a change of power is the app's, in the same transaction it passes
   here. accesspg records nothing of its own, so it waits on no audit package.
-- Tests need PostgreSQL. They run where `AUTH_TEST_POSTGRES` names one (CI
+- Tests need PostgreSQL. They run where `AUTH_TEST_DATABASE_URL` names one (CI
   starts the runner's PostgreSQL on Linux) and skip elsewhere.

@@ -1,4 +1,4 @@
--- auth/accesspg (A39): auth/access's groups, grants and memberships in the
+-- auth/accesspg (A40): auth/access's groups, grants and memberships in the
 -- app's PostgreSQL. Apply it with the app's own migrations (neozp D17).
 create table auth_access_groups (
     id      text primary key,

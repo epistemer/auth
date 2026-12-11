@@ -1,17 +1,24 @@
 # Changelog
 
-All notable changes to this module and its nested modules (`authschema`, `accesspg`).
+All notable changes to this module and its nested modules (`authschema`, `approval`, `accesspg`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
 ### Added
-- `auth/accesspg` (A39), a nested module: `auth/access`'s groups, grants and
+- `auth/approval` (A39, neozp#24), a nested module: an action that waits
+  for a second person, in the app's PostgreSQL transaction. `Propose`,
+  `Approve` (refused to the proposer, `ErrSamePerson`), `Reject` (the
+  proposer's own is a withdrawal), `Waiting`, `Open`, and a `Recorder`
+  that hears each event for the app's audit trail (neozp ADR 0003); `Schema` is the
+  table for one of the app's migrations, with a check and a trigger that
+  keep the proposer from approving and a decision final.
+- `auth/accesspg` (A40), a nested module: `auth/access`'s groups, grants and
   memberships in the app's PostgreSQL, every method on the `Querier` it is
   given (the app's `pgx.Tx`, or the pool), so a change of power commits with
   the app's own data. `Schema`, `ErrSchema`, `Querier`, `New`, `WithOwner`,
-  and the methods of `auth/access` ([ADR 0013](docs/adr/0013-access-in-postgresql.md)).
+  and the methods of `auth/access` ([ADR 0014](docs/adr/0014-access-in-postgresql.md)).
 - `access`: `(*Perm).Level()` and `Lookup(key)`, which a second store needs.
 
 ## [v0.6.0] - 2026-12-11

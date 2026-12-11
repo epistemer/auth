@@ -1,6 +1,6 @@
 // Package accesspg is auth/access with its groups, grants and memberships in
 // the app's PostgreSQL, so that a change of power commits with the app's own
-// data (A39, ADR 0013).
+// data (A40, ADR 0014).
 //
 // Permissions are still declared with auth/access, and mean the same: a user
 // holds one when a group they belong to was granted it, and root holds every

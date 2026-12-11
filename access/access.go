@@ -88,7 +88,7 @@ func (p *Perm) Key() string { return p.key }
 func (p *Perm) Kind() string { return p.kind }
 
 // Level is the level the permission asks of a session: auth.Verified unless
-// it was declared with another (A39).
+// it was declared with another (A40).
 func (p *Perm) Level() auth.Level { return p.level }
 
 // T returns the permission's text in ctx's locale; "" for a handle that
@@ -117,7 +117,7 @@ func Permissions() []*Perm {
 }
 
 // Lookup returns the permission declared with key, or nil when no code
-// declares it (A39). A store other than this package's reads a grant's key
+// declares it (A40). A store other than this package's reads a grant's key
 // back through it, and asks whether a handle is declared with
 // Lookup(p.Key()) == p.
 func Lookup(key string) *Perm { return lookup(key) }

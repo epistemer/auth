@@ -179,10 +179,10 @@ From a mobile payments app's needs, decided by epistemer on 2026-12-11
 ### M11 — Access in PostgreSQL (v0.7.0, `accesspg/v0.1.0`)
 
 From [neozp#30](https://github.com/epistemer/neozp/issues/30): an app's change
-of power commits with its own data. Additive (A39,
-[ADR 0013](adr/0013-access-in-postgresql.md)).
+of power commits with its own data. Additive (A40,
+[ADR 0014](adr/0014-access-in-postgresql.md)).
 
 | ✓ | Item | Done when |
 |---|---|---|
-| ☐ | M11.1 `auth/accesspg`, `(*Perm).Level()`, `access.Lookup` (A39) | §5.10.11–14 each have a test that fails without the code that keeps them, run against PostgreSQL in CI |
+| ☐ | M11.1 `auth/accesspg`, `(*Perm).Level()`, `access.Lookup` (A40) | §5.10.11–14 each have a test that fails without the code that keeps them, run against PostgreSQL in CI |
 | ☐ | M11.2 release: v0.7.0, then `accesspg` requires it with no replace and is tagged `accesspg/v0.1.0` | An app outside this repository can `go get` it |

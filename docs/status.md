@@ -3,13 +3,13 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
-## 2026-12-11: A39, access in PostgreSQL (M11.1)
+## 2026-12-11: A40, access in PostgreSQL (M11.1)
 
 - **Asked by you:** [neozp#30](https://github.com/epistemer/neozp/issues/30),
   under your rule that work not blocked on a business or API decision gets
   done. A payments app needs a change of power to commit with its approval
   and audit line, which bbolt can't join.
-- **Landed** ([ADR 0013](adr/0013-access-in-postgresql.md), interface §4.15,
+- **Landed** ([ADR 0014](adr/0014-access-in-postgresql.md), interface §4.16,
   §5.10.11–14): a nested module `auth/accesspg`, the same groups and rules
   over three tables in the app's database, every method on the `Querier` it
   is given. Permissions are still declared with `auth/access`, which gains
@@ -25,12 +25,33 @@ taken for you, what's next, and what's waiting on you.
   empty it under repeatable read; without the key share a racing delete
   aborts the joiner's transaction.
 - **Reviewed** by GitHub's Copilot reviewer on the PR, since no Gemini or
-  Copilot CLI runs in this session ([review 0030](reviews/0030-a39.md)). One
+  Copilot CLI runs in this session ([review 0030](reviews/0030-a40.md)). One
   of its three findings was real and is fixed: a write given the pool, not
   a transaction, ran its lock and its change as separate statements, so
   racing removals could empty root. Writes now open their own transaction.
 - **Next:** M11.2, release v0.7.0, then `accesspg/v0.1.0` with no replace.
 - **Waiting on you:** nothing.
+
+## 2026-12-11: A39, second approval (`auth/approval`)
+
+- **Asked by you:** build neozp#24, a second person's approval of an
+  action, which a payments app built on neozp needs; additive, so this
+  package's call under D19.
+- **Landed** ([ADR 0013](adr/0013-second-approval.md), interface §4.15 and
+  §5.17): a nested module, `auth/approval`, in the app's PostgreSQL
+  transaction. `Propose`, `Approve` (never the proposer), `Reject` (the
+  proposer's own is a withdrawal), `Waiting`, `Open`, a `Recorder` for the
+  app's audit trail (neozp ADR 0003's seam), and `Schema` for the
+  app's migration, whose check and trigger keep the rule and keep a
+  decision final.
+- **Tests:** every rule of §5.17 has one, against PostgreSQL
+  (`AUTH_TEST_DATABASE_URL`; CI starts the Linux runner's own). Removing
+  the proposer check, or the row lock, fails them.
+- **Not reviewed by the other model family:** this session had neither agy
+  nor copilot. A review is owed before the module is tagged.
+- **Decided for you:** that it lives in auth, not in a package of its own
+  (ADR 0013 gives both).
+- **Next:** tag `approval/v0.1.0` once reviewed; the payments app moves onto it.
 
 ## 2026-12-11: A34-A38, confirmations, PINs, session caps, sign-out, addresses (v0.6.0)
 

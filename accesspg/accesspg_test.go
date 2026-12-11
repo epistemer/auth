@@ -34,13 +34,13 @@ var (
 var bg = context.Background()
 
 // pool returns a pool on a schema of its own in the database that
-// AUTH_TEST_POSTGRES names, with Schema applied unless bare. Without the
+// AUTH_TEST_DATABASE_URL names, with Schema applied unless bare. Without the
 // variable the test is skipped; CI sets it on Linux.
 func pool(t *testing.T, bare bool) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("AUTH_TEST_POSTGRES")
+	dsn := os.Getenv("AUTH_TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("AUTH_TEST_POSTGRES is not set")
+		t.Skip("AUTH_TEST_DATABASE_URL is not set")
 	}
 	b := make([]byte, 6)
 	rand.Read(b)
@@ -115,7 +115,7 @@ func TestSchemaMissing(t *testing.T) {
 	}
 }
 
-// The point of the package (A39): a change of power commits or rolls back
+// The point of the package (A40): a change of power commits or rolls back
 // with the app's own transaction, and inside it the transaction sees its own
 // change while others don't.
 func TestJoinsTheAppsTransaction(t *testing.T) {

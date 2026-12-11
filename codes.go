@@ -101,6 +101,9 @@ func (a *Auth) challengeCode(ctx context.Context, token string, hash []byte, rec
 	before := !a.firstProven(rec)
 	var addr string
 	switch {
+	case Purpose(rec.Purpose) == PurposeAddress:
+		// The flow's own address: there is no user to ask (§5.16.18).
+		addr = rec.Address
 	case rec.UserId == "":
 		ev.Reason = "no_user"
 	default:
@@ -120,6 +123,7 @@ func (a *Auth) challengeCode(ctx context.Context, token string, hash []byte, rec
 	}
 	var send bool
 	var sent, expires int64
+	keys := a.sendKeysOf(ctx, rec, addr)
 	err = a.db.Update(func(tx *bolt.Tx) error {
 		cur := new(storepb.Flow)
 		if err := store.Get(tx, store.Flows, hash, cur); err != nil {
@@ -144,7 +148,7 @@ func (a *Auth) challengeCode(ctx context.Context, token string, hash []byte, rec
 		}
 		sent = now
 		if addr != "" {
-			ok, err := a.allowSend(tx, UserID(cur.UserId), addr, now)
+			ok, err := a.allowSend(tx, keys, now)
 			if err != nil {
 				return err
 			}
@@ -212,7 +216,7 @@ func (a *Auth) challengeCode(ctx context.Context, token string, hash []byte, rec
 		if err != nil {
 			ev.Reason = "send_failed"
 			// Nothing went: the send doesn't count toward code.hourly.
-			if err := a.db.Update(func(tx *bolt.Tx) error { return a.refundSend(tx, UserID(rec.UserId), addr, sent) }); err != nil {
+			if err := a.db.Update(func(tx *bolt.Tx) error { return a.refundSend(tx, keys, sent) }); err != nil {
 				return Challenge{}, err
 			}
 		} else {
@@ -232,8 +236,11 @@ var errOffered = errors.New("auth: the method is no longer offered")
 
 // codeKind is the message a flow's code goes out as.
 func (a *Auth) codeKind(rec *storepb.Flow) MessageKind {
-	if Purpose(rec.Purpose) == PurposeRecover {
+	switch Purpose(rec.Purpose) {
+	case PurposeRecover:
 		return MsgRecoveryCode
+	case PurposeAddress:
+		return MsgAddressCode
 	}
 	return MsgSignInCode
 }
@@ -256,13 +263,30 @@ func sendKeys(user UserID, addr string) [][]byte {
 	}
 }
 
-// allowSend counts a send against the user's and the address's limits, in
-// tx, and reports whether it may go: at most code.hourly in any hour, over
-// a sliding window of the sends' times (§5.3.5). A counter's Last is its
-// latest send, which Sweep keeps it an hour past.
-func (a *Auth) allowSend(tx *bolt.Tx, user UserID, addr string, now int64) (bool, error) {
+// sentClient is the send counter of a client address, for ProveAddress
+// flows (§5.16.18).
+const sentClient = "sent_client"
+
+// sendKeysOf are the send counters a flow's code to addr counts against: a
+// user's and the address's; for a ProveAddress flow, which has no user,
+// the address's and the client's (§5.16.18).
+func (a *Auth) sendKeysOf(ctx context.Context, rec *storepb.Flow, addr string) [][]byte {
+	if Purpose(rec.Purpose) != PurposeAddress {
+		return sendKeys(UserID(rec.UserId), addr)
+	}
+	client, _ := throttleAddr(clientFrom(ctx).Addr).MarshalBinary()
+	return [][]byte{
+		store.Key([]byte(sentAddr), []byte(hex.EncodeToString(channelKey(addr)))),
+		store.Key([]byte(sentClient), []byte(hex.EncodeToString(digest("client", client)))),
+	}
+}
+
+// allowSend counts a send against each of keys' limits, in tx, and reports
+// whether it may go: at most code.hourly in any hour, over a sliding
+// window of the sends' times (§5.3.5). A counter's Last is its latest
+// send, which Sweep keeps it an hour past.
+func (a *Auth) allowSend(tx *bolt.Tx, keys [][]byte, now int64) (bool, error) {
 	limit := a.cfg.AuthCodeHourly()
-	keys := sendKeys(user, addr)
 	recs := make([]*storepb.Counter, len(keys))
 	for i, k := range keys {
 		c := new(storepb.Counter)
@@ -288,8 +312,8 @@ func (a *Auth) allowSend(tx *bolt.Tx, user UserID, addr string, now int64) (bool
 }
 
 // refundSend takes back a send that failed.
-func (a *Auth) refundSend(tx *bolt.Tx, user UserID, addr string, at int64) error {
-	for _, k := range sendKeys(user, addr) {
+func (a *Auth) refundSend(tx *bolt.Tx, keys [][]byte, at int64) error {
+	for _, k := range keys {
 		c := new(storepb.Counter)
 		if err := store.Get(tx, store.Throttle, k, c); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
@@ -424,7 +448,7 @@ func (a *Auth) proveCode(ctx context.Context, token string, hash []byte, rec *st
 		case cs.Tries > uint32(a.cfg.AuthCodeTries()):
 			// code.tries was lowered while the code lived.
 			cs.Burnt, reason = true, "tries"
-		case match && cur.UserId != "":
+		case match && (cur.UserId != "" || Purpose(cur.Purpose) == PurposeAddress):
 			cs.Burnt, channel = true, cs.Channel
 			// A recovery proved by a code cancels the link still on its
 			// way: a mail scanner following it later can't move the flow
@@ -453,13 +477,16 @@ func (a *Auth) proveCode(ctx context.Context, token string, hash []byte, rec *st
 		a.record(ctx, Event{Kind: "proof.refused", User: UserID(rec.UserId), Session: SessionID(rec.SessionId), Method: method, Reason: reason})
 		return before, ErrBadCode
 	}
-	u, err := a.user(ctx, UserID(rec.UserId))
-	if err != nil {
-		return before, err
-	}
-	if u.Disabled {
-		a.record(ctx, Event{Kind: "proof.refused", User: u.ID, Session: SessionID(rec.SessionId), Method: method, Reason: "disabled"})
-		return before, ErrUserDisabled
+	// A ProveAddress flow has no user to ask about (§5.16.17).
+	if Purpose(rec.Purpose) != PurposeAddress {
+		u, err := a.user(ctx, UserID(rec.UserId))
+		if err != nil {
+			return before, err
+		}
+		if u.Disabled {
+			a.record(ctx, Event{Kind: "proof.refused", User: u.ID, Session: SessionID(rec.SessionId), Method: method, Reason: "disabled"})
+			return before, ErrUserDisabled
+		}
 	}
 	if err := a.succeed(at); err != nil {
 		return before, err
@@ -468,7 +495,7 @@ func (a *Auth) proveCode(ctx context.Context, token string, hash []byte, rec *st
 	if err != nil {
 		return before, err
 	}
-	a.record(ctx, Event{Kind: "proof.accepted", User: u.ID, Session: SessionID(rec.SessionId), Method: method})
+	a.record(ctx, Event{Kind: "proof.accepted", User: UserID(rec.UserId), Session: SessionID(rec.SessionId), Method: method})
 	v, err = a.view(ctx, rec, nil)
 	if err != nil {
 		return before, err

@@ -66,6 +66,8 @@ const (
 	MsgNewDevice
 	MsgFactorAdded
 	MsgFactorRemoved
+	MsgPINChanged  // a notice that the PIN was set or changed (A35)
+	MsgAddressCode // the code of a ProveAddress flow; User is "" (A38)
 )
 
 // Message is what the app's Sender renders and delivers.
@@ -245,7 +247,7 @@ var builtIn = map[string]bool{MethodPassword: true, MethodEmailCode: true, Metho
 // module's method may take.
 var coreMethods = map[string]bool{
 	MethodPassword: true, MethodEmailCode: true, MethodSMSCode: true, MethodEmailLink: true,
-	MethodTOTP: true, MethodRecoveryCode: true, methodInvitation: true,
+	MethodTOTP: true, MethodRecoveryCode: true, methodInvitation: true, MethodPIN: true,
 }
 
 var methodNameRE = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
@@ -395,5 +397,18 @@ func validate(c Config) error {
 	num("throttle.free", c.AuthThrottleFree(), 1, 20)
 	dur("throttle.ceiling", c.AuthThrottleCeiling(), time.Minute, 24*time.Hour)
 	dur("throttle.window", c.AuthThrottleWindow(), time.Minute, 24*time.Hour)
+	// The optional keys of A34–A36, when the config has them (§4.14).
+	if g, ok := c.(confirmLifetimeGetter); ok {
+		dur("confirm.lifetime", g.AuthConfirmLifetime(), 30*time.Second, 15*time.Minute)
+	}
+	if g, ok := c.(pinLengthGetter); ok {
+		num("pin.length", g.AuthPINLength(), 4, 12)
+	}
+	if g, ok := c.(pinTriesGetter); ok {
+		num("pin.tries", g.AuthPINTries(), 3, 10)
+	}
+	if g, ok := c.(sessionMaxGetter); ok {
+		num("session.max", g.AuthSessionMax(), 0, 100)
+	}
 	return errors.Join(errs...)
 }

@@ -48,7 +48,7 @@ var whileHashing func()
 
 // enrollable are the methods Enroll can add, by the milestone that adds
 // them. Modules' methods join when their storage does (after v0.1.0).
-var enrollable = map[string]bool{MethodPassword: true, MethodTOTP: true, MethodRecoveryCode: true}
+var enrollable = map[string]bool{MethodPassword: true, MethodTOTP: true, MethodRecoveryCode: true, MethodPIN: true}
 
 // Enroll starts a flow that adds a factor, or changes the password, for the
 // session's user. It needs a verified session and a proof made within
@@ -140,7 +140,9 @@ func (a *Auth) mayChangeTx(tx *bolt.Tx, sess *storepb.Session, user UserID) erro
 	}
 	cutoff := a.now().Add(-a.cfg.AuthFreshWindow()).UnixNano()
 	for _, f := range sess.Factors {
-		if f.At < cutoff || isIdentity(f.Method) && !f.Verified {
+		// A PIN never meets §5.1.9 (§5.16.9): it confirms an action, and
+		// mustn't change how the user signs in.
+		if f.At < cutoff || isIdentity(f.Method) && !f.Verified || f.Method == MethodPIN {
 			continue
 		}
 		if len(enrolled) == 0 || slices.Contains(enrolled, f.Method) || f.Method == MethodRecoveryCode {
@@ -190,6 +192,8 @@ func (a *Auth) finishEnroll(ctx context.Context, hash []byte, rec *storepb.Flow,
 	switch rec.EnrollMethod {
 	case MethodPassword:
 		return a.changePassword(ctx, hash, sess, u, o)
+	case MethodPIN:
+		return a.setPIN(ctx, hash, sess, u, o)
 	case MethodTOTP, MethodRecoveryCode:
 		return a.addFactor(ctx, hash, sess, u, o)
 	}

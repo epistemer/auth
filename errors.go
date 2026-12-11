@@ -24,4 +24,12 @@ var (
 	ErrPasswordCommon   = errors.Key("errors.auth.password_common", "the password is made of common passwords, words or names", errors.Invalid)
 	ErrPasswordPersonal = errors.Key("errors.auth.password_personal", "the password contains your name, login or address", errors.Invalid)
 	ErrPasswordSimple   = errors.Key("errors.auth.password_simple", "the password is a simple pattern", errors.Invalid)
+
+	// A34–A38 (interface §4.14).
+	ErrNotConfirmed = errors.Key("errors.auth.not_confirmed", "confirm this first", errors.Forbidden)
+	ErrPINRequired  = errors.Key("errors.auth.pin_required", "a new PIN is needed", errors.Invalid)
+	ErrPINWeak      = errors.Key1[int]("errors.auth.pin_weak", "the PIN must be %d digits, not one digit repeated or a run", errors.Invalid)
+	ErrPINLocked    = errors.Key("errors.auth.pin_locked", "the PIN is locked; set a new one", errors.Forbidden)
+	ErrSessionLimit = errors.Key("errors.auth.session_limit", "you are signed in on too many devices; end one to go on", errors.Conflict)
+	ErrBadAddress   = errors.Key("errors.auth.bad_address", "that address can't be used", errors.Invalid)
 )

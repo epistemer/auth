@@ -262,3 +262,37 @@ func (a *Auth) Reissue(ctx context.Context, s *Session) (string, error) {
 	a.record(ctx, Event{Kind: "session.reissued", User: u.ID, Session: s.ID})
 	return access, nil
 }
+
+// SignOutRefresh ends the live bearer session a refresh token belongs to,
+// whether the token is current or replaced, for a client whose access
+// token has expired. An unknown token, or one whose session has ended,
+// changes nothing and returns nil: signing out twice is no error. Call it
+// in a POST (§5.16.16).
+func (a *Auth) SignOutRefresh(ctx context.Context, refresh string) error {
+	if refresh == "" {
+		return nil
+	}
+	hash := secrets.Hash(refresh)
+	var user, sid string
+	var ended bool
+	err := a.db.Update(func(tx *bolt.Tx) error {
+		user, sid, ended = "", "", false
+		_, s, err := a.refreshRecord(tx, hash, a.now().UnixNano())
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		user, sid = s.UserId, s.Id
+		ended, err = a.endSession(tx, s.Id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if ended {
+		a.record(ctx, Event{Kind: "session.ended", User: UserID(user), Session: SessionID(sid), Reason: "signout"})
+	}
+	return nil
+}

@@ -3,6 +3,24 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11: what a mobile payments app needs from auth (analysis only)
+
+- **Asked by you:** read a private business app that wrote its own sign-in,
+  sessions, codes, PIN and throttle in PostgreSQL, and say whether that
+  belongs to the framework. Nothing in this repository changed but this
+  entry.
+- **Found:** most of it is already here (phone login, SMS codes, rotating
+  refresh tokens, remembered devices, throttle with a wait, recovery,
+  staff with `Policy{}`, step-up and `Within`, sessions and devices listed
+  and ended, events). The app's own spec says identity is a port that never
+  joins its transaction.
+- **Gaps, each an API decision for you:** a confirmation bound to one
+  operation and amount and spent once; a PIN (likely a module through
+  `WithMethods`); a cap on devices signed in at once; signing a bearer
+  client out with its refresh token alone; proving a phone or email before
+  a user exists (an applicant) or before it replaces the old one.
+- **Next:** nothing here until you rule on the gaps.
+
 ## 2026-12-02: A31-A33, resource scope, the passkey script and API keys (v0.5.0)
 
 - **Asked by you:** neozp D13 (2026-12-02): Confab's F47, F54 and F56,

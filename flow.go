@@ -29,6 +29,9 @@ const (
 	PurposeRecover
 	PurposeAccept
 	PurposeEnroll
+	// PurposeAddress proves control of an address that no user need hold
+	// (A38).
+	PurposeAddress
 )
 
 // The built-in methods' names.
@@ -62,6 +65,13 @@ type Flow struct {
 	// SignInWithout: the app links it to a user it creates (Link), or
 	// starts again.
 	Unlinked *Identity
+	// Confirms is the purpose of a flow Confirm started; "" in any other
+	// (A34).
+	Confirms string
+	// NewDevice is true for a SignIn that holds a first proof and whose
+	// request presented no device auth registered for that user and still
+	// holds. Before the first proof it is false for every login (A36).
+	NewDevice bool
 
 	insecure bool
 }
@@ -132,9 +142,11 @@ type FinishOption func(*finishOptions)
 
 type finishOptions struct {
 	newPassword *string
+	newPIN      *string
 	remember    bool
 	device      *string
 	label       *string
+	replace     *SessionID
 }
 
 // NewPassword sets the password a Recover, an Accept or an Enroll of the
@@ -145,6 +157,11 @@ func NewPassword(pw string) FinishOption { return func(o *finishOptions) { o.new
 // cut at 64 characters, control characters are dropped, and an empty label
 // gives the method's own. The password and recovery codes ignore it.
 func FactorLabel(label string) FinishOption { return func(o *finishOptions) { o.label = &label } }
+
+// Replace ends one of the user's sessions in a SignIn's Finish, to make
+// room under session.max: one of those FlowSessions listed. An ID that
+// isn't a live session of the flow's user does nothing (§5.16.14).
+func Replace(id SessionID) FinishOption { return func(o *finishOptions) { o.replace = &id } }
 
 // Remember gives a SignIn's session the longer idle lifetime.
 func Remember() FinishOption { return func(o *finishOptions) { o.remember = true } }
@@ -211,6 +228,11 @@ func validID(id UserID) error {
 // StepUp starts a flow that upgrades s: to verified, or with a fresh proof.
 // It is bound to s and can only be finished for it (§5.1.12).
 func (a *Auth) StepUp(ctx context.Context, s *Session) (Flow, error) {
+	return a.stepUp(ctx, s, "")
+}
+
+// stepUp starts a StepUp, which a Confirm is with a purpose (§5.16.1).
+func (a *Auth) stepUp(ctx context.Context, s *Session, confirm string) (Flow, error) {
 	if s == nil {
 		return Flow{}, ErrNoSession
 	}
@@ -226,6 +248,7 @@ func (a *Auth) StepUp(ctx context.Context, s *Session) (Flow, error) {
 	}
 	return a.start(ctx, &storepb.Flow{
 		Purpose: int32(PurposeStepUp), UserId: sess.UserId, SessionId: sess.Id, Carrier: sess.Carrier,
+		Confirm: confirm,
 	})
 }
 
@@ -250,7 +273,7 @@ func (a *Auth) start(ctx context.Context, rec *storepb.Flow) (Flow, error) {
 func purposeWord(p Purpose) string {
 	return map[Purpose]string{
 		PurposeSignIn: "signin", PurposeStepUp: "stepup", PurposeRecover: "recover",
-		PurposeAccept: "accept", PurposeEnroll: "enroll",
+		PurposeAccept: "accept", PurposeEnroll: "enroll", PurposeAddress: "address",
 	}[p]
 }
 
@@ -259,6 +282,7 @@ type view struct {
 	ready, verified bool
 	offers          []string
 	cannot          bool // the policy needs verification and nothing left can give it
+	newDevice       bool // a SignIn past its first proof from no registered device (A36)
 }
 
 // view works out a flow's state. Before a SignIn's first proof it doesn't
@@ -313,13 +337,12 @@ func (a *Auth) viewOf(ctx context.Context, rec *storepb.Flow, sess *storepb.Sess
 		if err != nil {
 			return view{}, err
 		}
-		verified := a.twoFactors(proofs, enrolled)
-		if !verified && pol.TrustDevices {
-			if verified, err = a.deviceOK(rec); err != nil {
-				return view{}, err
-			}
+		known, err := a.deviceOK(rec)
+		if err != nil {
+			return view{}, err
 		}
-		v := view{verified: verified, ready: verified || pol.AllowUnverified}
+		verified := a.twoFactors(proofs, enrolled) || known && pol.TrustDevices
+		v := view{verified: verified, ready: verified || pol.AllowUnverified, newDevice: !known}
 		if !verified {
 			if seconds, err = a.notSameMailbox(ctx, u, proofs, seconds); err != nil {
 				return view{}, err
@@ -368,6 +391,15 @@ func (a *Auth) viewOf(ctx context.Context, rec *storepb.Flow, sess *storepb.Sess
 		if has {
 			v.offers = append(v.offers, MethodPassword)
 		}
+		// A PIN is offered only here, in a step-up, and only while it can
+		// be proved (§5.16.9).
+		pin, _, err := a.pinUsable(UserID(rec.UserId))
+		if err != nil {
+			return view{}, err
+		}
+		if pin {
+			v.offers = append(v.offers, MethodPIN)
+		}
 		v.offers = append(v.offers, seconds...)
 		v.offers = slices.DeleteFunc(v.offers, func(m string) bool { return proven(func(p string) bool { return p == m }) })
 		v.cannot = !verified && !pol.AllowUnverified && len(seconds) == 0
@@ -402,13 +434,20 @@ func (a *Auth) viewOf(ctx context.Context, rec *storepb.Flow, sess *storepb.Sess
 		if err != nil {
 			return view{}, err
 		}
-		if rec.EnrollMethod == MethodPassword || rec.EnrollMethod == MethodRecoveryCode {
+		if rec.EnrollMethod == MethodPassword || rec.EnrollMethod == MethodRecoveryCode || rec.EnrollMethod == MethodPIN {
 			return view{ready: true, verified: sess.Verified}, nil
 		}
 		if proven(func(m string) bool { return m == rec.EnrollMethod }) {
 			return view{ready: true, verified: sess.Verified}, nil
 		}
 		return view{offers: []string{rec.EnrollMethod}, verified: sess.Verified}, nil
+	case PurposeAddress:
+		// One code method, the address's own, and nothing else (§5.16.17).
+		m := addressMethod(Channel(rec.AddressChannel))
+		if proven(func(p string) bool { return p == m }) {
+			return view{ready: true}, nil
+		}
+		return view{offers: []string{m}}, nil
 	case PurposeAccept:
 		if err := a.notStale(rec); err != nil {
 			return view{}, err
@@ -587,6 +626,7 @@ func (a *Auth) flowOut(token string, rec *storepb.Flow, v view) Flow {
 	f := Flow{
 		Token: token, Purpose: Purpose(rec.Purpose), Ready: v.ready, Verified: v.verified,
 		Offers: v.offers, Expires: time.Unix(0, rec.Expires), insecure: a.cfg.AuthCookieInsecure(),
+		Confirms: rec.Confirm, NewDevice: v.newDevice,
 	}
 	if rec.UnlinkedMethod != "" && rec.Unlinked != nil {
 		u := rec.Unlinked
@@ -671,6 +711,15 @@ func (a *Auth) Prove(ctx context.Context, token string, p Proof) (Flow, error) {
 		return Flow{}, err
 	}
 	if p == nil || !slices.Contains(v.offers, p.Method()) {
+		// A locked PIN isn't offered, and says why (§5.16.10).
+		if p != nil && p.Method() == MethodPIN && Purpose(rec.Purpose) == PurposeStepUp {
+			if _, locked, err := a.pinUsable(UserID(rec.UserId)); err != nil || locked {
+				if err != nil {
+					return a.flowOut(token, rec, v), err
+				}
+				return a.flowOut(token, rec, v), ErrPINLocked
+			}
+		}
 		return a.flowOut(token, rec, v), ErrMethodUnavailable
 	}
 	if m := a.methods[p.Method()]; m != nil {
@@ -689,6 +738,8 @@ func (a *Auth) Prove(ctx context.Context, token string, p Proof) (Flow, error) {
 		return a.proveTOTP(ctx, token, hash, rec, v, s.value)
 	case MethodRecoveryCode:
 		return a.proveRecovery(ctx, token, hash, rec, v, s.value)
+	case MethodPIN:
+		return a.provePIN(ctx, token, hash, rec, v, s.value)
 	}
 	return a.flowOut(token, rec, v), ErrMethodUnavailable
 }
@@ -856,6 +907,8 @@ func (a *Auth) Finish(ctx context.Context, token string, opts ...FinishOption) (
 		res, err = a.finishPassword(ctx, hash, rec, o)
 	case PurposeEnroll:
 		res, err = a.finishEnroll(ctx, hash, rec, o)
+	case PurposeAddress:
+		res, err = a.finishAddress(ctx, hash, rec)
 	default:
 		return Result{}, fmt.Errorf("auth: a flow with purpose %d", rec.Purpose)
 	}
@@ -898,6 +951,7 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 		Client: clientRecord(clientFrom(ctx)), Claims: claims,
 	}
 	var ended *Session
+	var replaced SessionID
 	var device, refresh, access string
 	var deviceExpires int64
 	var added bool
@@ -974,6 +1028,32 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 				ended = cur
 			}
 		}
+		// The cap on live sessions, judged here so two sign-ins can't both
+		// take the last place; Replace makes room first (§5.16.12,
+		// §5.16.14).
+		replaced = ""
+		if o.replace != nil {
+			var r storepb.Session
+			err := store.Get(tx, store.Sessions, []byte(*o.replace), &r)
+			switch {
+			case err == nil && r.UserId == string(u.ID) && a.live(&r):
+				if _, err := a.endSession(tx, r.Id); err != nil {
+					return err
+				}
+				replaced = SessionID(r.Id)
+			case err != nil && !errors.Is(err, store.ErrNotFound):
+				return err
+			}
+		}
+		if max := a.sessionMax(); max > 0 {
+			n, err := a.liveCountTx(tx, u.ID)
+			if err != nil {
+				return err
+			}
+			if n >= max {
+				return errSessionLimit
+			}
+		}
 		return putSession(tx, sess)
 	})
 	switch {
@@ -981,11 +1061,18 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 		return Result{}, ErrFlowExpired
 	case errors.Is(err, errChanged):
 		return Result{}, ErrNotReady
+	case errors.Is(err, errSessionLimit):
+		// Nothing was written: the flow keeps its proofs (§5.16.12).
+		a.record(ctx, Event{Kind: "session.refused", User: u.ID, Reason: "limit"})
+		return Result{}, ErrSessionLimit
 	case err != nil:
 		return Result{}, err
 	}
 	if ended != nil {
 		a.record(ctx, Event{Kind: "session.ended", User: ended.User, Session: ended.ID, Reason: "signed_in_again"})
+	}
+	if replaced != "" {
+		a.record(ctx, Event{Kind: "session.ended", User: u.ID, Session: replaced, Reason: "replaced"})
 	}
 	a.record(ctx, Event{Kind: "session.created", User: u.ID, Session: SessionID(sess.Id), Reason: verifiedWord(sess.Verified)})
 	if added {
@@ -1070,6 +1157,12 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 		sess.Generation++
 		sess.Factors = append(sess.Factors, proofs...)
 		sess.Claims = claims
+		// A Confirm leaves its one confirmation, replacing an earlier one
+		// (§5.16.2).
+		if rec.Confirm != "" {
+			h := sha256.Sum256([]byte(rec.Confirm))
+			sess.ConfirmPurpose, sess.ConfirmAt = h[:], a.now().UnixNano()
+		}
 		device, deviceExpires, added, deviceLabel = "", 0, false, ""
 		// Registered only when this step-up itself proved a second
 		// method, and the session has no live device already.
@@ -1109,6 +1202,9 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 		return Result{}, err
 	}
 	a.record(ctx, Event{Kind: "session.upgraded", User: u.ID, Session: SessionID(sess.Id), Reason: verifiedWord(sess.Verified)})
+	if rec.Confirm != "" {
+		a.record(ctx, Event{Kind: "confirmation.made", User: u.ID, Session: SessionID(sess.Id)})
+	}
 	if added {
 		a.record(ctx, Event{Kind: "device.added", User: u.ID, Session: SessionID(sess.Id)})
 		a.notify(ctx, u, MsgNewDevice, deviceLabel)
@@ -1120,8 +1216,9 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 }
 
 var (
-	errNoSession = errors.New("auth: the session ended")
-	errChanged   = errors.New("auth: the password changed since the flow's proof")
+	errSessionLimit = errors.New("auth: the user holds session.max sessions")
+	errNoSession    = errors.New("auth: the session ended")
+	errChanged      = errors.New("auth: the password changed since the flow's proof")
 )
 
 // spend deletes a flow in tx and returns its proofs. It reads the flow

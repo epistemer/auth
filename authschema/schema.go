@@ -10,9 +10,12 @@
 //
 //	var Auth = authschema.Group(authschema.Passkey(), authschema.OIDC())
 //
-// The group is
-// pinned with GoName("Auth"), and no key name holds an initialism, so the
-// getter names don't depend on the app's Initialisms.
+// The group is pinned with GoName("Auth"), and the pin group with
+// GoName("PIN"); no other key name holds an initialism, so the getter names
+// don't depend on the app's Initialisms. The keys session.max,
+// confirm.lifetime, pin.length and pin.tries (auth v0.6.0, interface §4.14)
+// give getters that auth.New reads through interfaces of their own, so
+// auth.Config is unchanged.
 //
 // Ranges a single key can state are checked when cfgx loads. Those that
 // relate two keys (session.remembered_idle at least session.idle, and
@@ -39,7 +42,15 @@ func Group(members ...dsl.Member) *dsl.GroupDef {
 			dsl.Duration("idle", "Idle lifetime of a session").Default(24*h).Min(5*time.Minute),
 			dsl.Duration("remembered_idle", "Idle lifetime of a remembered session").Default(720*h).Min(5*time.Minute),
 			dsl.Duration("lifetime", "Longest lifetime of a session, whatever its use").Default(2160*h).Min(5*time.Minute),
+			dsl.Int("max", "Most live sessions a user may hold; 0 for no cap").Default(0).Range(0, 100),
 		),
+		dsl.Group("confirm", "Confirmations of one action",
+			dsl.Duration("lifetime", "How long a confirmation may wait to be spent").Default(2*time.Minute).Range(30*time.Second, 15*time.Minute),
+		),
+		dsl.Group("pin", "PINs",
+			dsl.Int("length", "Digits in a PIN").Default(6).Range(4, 12),
+			dsl.Int("tries", "Wrong PINs in a row that lock it").Default(5).Range(3, 10),
+		).GoName("PIN"),
 		dsl.Group("access", "Access tokens",
 			dsl.Duration("lifetime", "Lifetime of an access token").Default(10*time.Minute).Range(time.Minute, h),
 		),

@@ -583,6 +583,9 @@ func TestAuthtestConfig(t *testing.T) {
 	if c.AuthThrottleFree() != 2 || c.AuthIssuer() != "toyshop" || len(c.AuthTrustedOrigins()) != 1 || c.AuthSecret().Reveal() == "" {
 		t.Errorf("config %v", c)
 	}
+	if m, ok := c.(interface{ AuthPINTries() int }); !ok || m.AuthPINTries() != 5 {
+		t.Error("authtest.Config has no pin.tries")
+	}
 	k := authtest.New(t)
 	k.AddUser("sara", auth.User{ID: "u1", Name: "sara"}, "sara@toyshop.example")
 	if err := k.Auth.SetPassword(context.Background(), "u1", pw); err != nil {

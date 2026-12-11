@@ -36,6 +36,15 @@ var _ interface {
 	AuthOIDCTwoFactors() bool
 } = (*Serve)(nil)
 
+// The optional keys of interface §4.14 (A34–A36), which auth.New reads
+// through interfaces of their own so auth.Config is unchanged.
+var _ interface {
+	AuthConfirmLifetime() time.Duration
+	AuthPINLength() int
+	AuthPINTries() int
+	AuthSessionMax() int
+} = (*Serve)(nil)
+
 // The passkey keys load from the environment, the origins as a list.
 func TestPasskeyKeys(t *testing.T) {
 	s, err := LoadServe(context.Background(), cfgx.WithEnv(map[string]string{
@@ -98,6 +107,10 @@ func TestDefaults(t *testing.T) {
 		"throttle.ceiling":        {s.AuthThrottleCeiling(), 15 * time.Minute},
 		"throttle.window":         {s.AuthThrottleWindow(), time.Hour},
 		"cookie.insecure":         {s.AuthCookieInsecure(), false},
+		"session.max":             {s.AuthSessionMax(), 0},
+		"confirm.lifetime":        {s.AuthConfirmLifetime(), 2 * time.Minute},
+		"pin.length":              {s.AuthPINLength(), 6},
+		"pin.tries":               {s.AuthPINTries(), 5},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %v; want %v", name, c.got, c.want)
@@ -175,6 +188,10 @@ func TestRanges(t *testing.T) {
 		"THROTTLE_FREE":           {"1", "20", "", "21"},
 		"THROTTLE_CEILING":        {"1m", "24h", "59s", "25h"},
 		"THROTTLE_WINDOW":         {"1m", "24h", "59s", "25h"},
+		"SESSION_MAX":             {"0", "100", "-1", "101"},
+		"CONFIRM_LIFETIME":        {"30s", "15m", "29s", "16m"},
+		"PIN_LENGTH":              {"4", "12", "3", "13"},
+		"PIN_TRIES":               {"3", "10", "2", "11"},
 	} {
 		env := "SHOP_AUTH_" + key
 		for _, v := range []string{c.lo, c.hi} {

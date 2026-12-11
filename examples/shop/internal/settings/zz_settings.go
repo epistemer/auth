@@ -25,6 +25,10 @@ type values struct {
 	AuthSessionIdle           time.Duration
 	AuthSessionRememberedIdle time.Duration
 	AuthSessionLifetime       time.Duration
+	AuthSessionMax            int
+	AuthConfirmLifetime       time.Duration
+	AuthPINLength             int
+	AuthPINTries              int
 	AuthAccessLifetime        time.Duration
 	AuthRefreshGrace          time.Duration
 	AuthFlowLifetime          time.Duration
@@ -129,6 +133,74 @@ var keys = [...]engine.Key[values]{
 			return nil
 		},
 		Default: func(v *values) { v.AuthSessionLifetime = 2160 * time.Hour },
+	},
+	{
+		Path: "auth.session.max", Env: "SHOP_AUTH_SESSION_MAX", Flag: "auth-session-max",
+		Type: "int", Desc: "Most live sessions a user may hold; 0 for no cap", DefaultText: "0",
+		Set:   func(v *values, raw string) error { return engine.ParseInt(raw, &v.AuthSessionMax) },
+		IsSet: func(v *values) bool { return v.AuthSessionMax != 0 },
+		Show:  func(v *values) any { return v.AuthSessionMax },
+		Check: func(v *values) error {
+			if err := engine.AtLeast(v.AuthSessionMax, 0, "0"); err != nil {
+				return err
+			}
+			if err := engine.AtMost(v.AuthSessionMax, 100, "100"); err != nil {
+				return err
+			}
+			return nil
+		},
+		Default: func(v *values) { v.AuthSessionMax = 0 },
+	},
+	{
+		Path: "auth.confirm.lifetime", Env: "SHOP_AUTH_CONFIRM_LIFETIME", Flag: "auth-confirm-lifetime",
+		Type: "duration", Desc: "How long a confirmation may wait to be spent", DefaultText: "2m0s",
+		Set:   func(v *values, raw string) error { return engine.ParseDuration(raw, &v.AuthConfirmLifetime) },
+		IsSet: func(v *values) bool { return v.AuthConfirmLifetime != 0 },
+		Show:  func(v *values) any { return v.AuthConfirmLifetime.String() },
+		Check: func(v *values) error {
+			if err := engine.AtLeast(v.AuthConfirmLifetime, 30*time.Second, "30s"); err != nil {
+				return err
+			}
+			if err := engine.AtMost(v.AuthConfirmLifetime, 15*time.Minute, "15m0s"); err != nil {
+				return err
+			}
+			return nil
+		},
+		Default: func(v *values) { v.AuthConfirmLifetime = 2 * time.Minute },
+	},
+	{
+		Path: "auth.pin.length", Env: "SHOP_AUTH_PIN_LENGTH", Flag: "auth-pin-length",
+		Type: "int", Desc: "Digits in a PIN", DefaultText: "6",
+		Set:   func(v *values, raw string) error { return engine.ParseInt(raw, &v.AuthPINLength) },
+		IsSet: func(v *values) bool { return v.AuthPINLength != 0 },
+		Show:  func(v *values) any { return v.AuthPINLength },
+		Check: func(v *values) error {
+			if err := engine.AtLeast(v.AuthPINLength, 4, "4"); err != nil {
+				return err
+			}
+			if err := engine.AtMost(v.AuthPINLength, 12, "12"); err != nil {
+				return err
+			}
+			return nil
+		},
+		Default: func(v *values) { v.AuthPINLength = 6 },
+	},
+	{
+		Path: "auth.pin.tries", Env: "SHOP_AUTH_PIN_TRIES", Flag: "auth-pin-tries",
+		Type: "int", Desc: "Wrong PINs in a row that lock it", DefaultText: "5",
+		Set:   func(v *values, raw string) error { return engine.ParseInt(raw, &v.AuthPINTries) },
+		IsSet: func(v *values) bool { return v.AuthPINTries != 0 },
+		Show:  func(v *values) any { return v.AuthPINTries },
+		Check: func(v *values) error {
+			if err := engine.AtLeast(v.AuthPINTries, 3, "3"); err != nil {
+				return err
+			}
+			if err := engine.AtMost(v.AuthPINTries, 10, "10"); err != nil {
+				return err
+			}
+			return nil
+		},
+		Default: func(v *values) { v.AuthPINTries = 5 },
 	},
 	{
 		Path: "auth.access.lifetime", Env: "SHOP_AUTH_ACCESS_LIFETIME", Flag: "auth-access-lifetime",
@@ -565,6 +637,8 @@ type Auth interface {
 	AuthSecretPrevious() cfgx.Secret
 	AuthTrustedOrigins() []string
 	AuthSession
+	AuthConfirm
+	AuthPIN
 	AuthAccess
 	AuthRefresh
 	AuthFlow
@@ -583,6 +657,8 @@ type Auth interface {
 type authGroup struct {
 	r *root
 	*authSessionGroup
+	*authConfirmGroup
+	*authPINGroup
 	*authAccessGroup
 	*authRefreshGroup
 	*authFlowGroup
@@ -615,6 +691,7 @@ type AuthSession interface {
 	AuthSessionIdle() time.Duration
 	AuthSessionRememberedIdle() time.Duration
 	AuthSessionLifetime() time.Duration
+	AuthSessionMax() int
 }
 
 type authSessionGroup struct{ r *root }
@@ -631,6 +708,35 @@ func (g *authSessionGroup) AuthSessionRememberedIdle() time.Duration {
 func (g *authSessionGroup) AuthSessionLifetime() time.Duration {
 	return g.r.cur.Load().AuthSessionLifetime
 }
+
+// AuthSessionMax returns auth.session.max: Most live sessions a user may hold; 0 for no cap
+func (g *authSessionGroup) AuthSessionMax() int { return g.r.cur.Load().AuthSessionMax }
+
+// AuthConfirm is the auth.confirm group: Confirmations of one action
+type AuthConfirm interface {
+	AuthConfirmLifetime() time.Duration
+}
+
+type authConfirmGroup struct{ r *root }
+
+// AuthConfirmLifetime returns auth.confirm.lifetime: How long a confirmation may wait to be spent
+func (g *authConfirmGroup) AuthConfirmLifetime() time.Duration {
+	return g.r.cur.Load().AuthConfirmLifetime
+}
+
+// AuthPIN is the auth.pin group: PINs
+type AuthPIN interface {
+	AuthPINLength() int
+	AuthPINTries() int
+}
+
+type authPINGroup struct{ r *root }
+
+// AuthPINLength returns auth.pin.length: Digits in a PIN
+func (g *authPINGroup) AuthPINLength() int { return g.r.cur.Load().AuthPINLength }
+
+// AuthPINTries returns auth.pin.tries: Wrong PINs in a row that lock it
+func (g *authPINGroup) AuthPINTries() int { return g.r.cur.Load().AuthPINTries }
 
 // AuthAccess is the auth.access group: Access tokens
 type AuthAccess interface {
@@ -872,6 +978,8 @@ type AuthValues struct {
 	SecretPrevious cfgx.Secret
 	TrustedOrigins []string
 	Session        AuthSessionValues
+	Confirm        AuthConfirmValues
+	PIN            AuthPINValues
 	Access         AuthAccessValues
 	Refresh        AuthRefreshValues
 	Flow           AuthFlowValues
@@ -892,6 +1000,18 @@ type AuthSessionValues struct {
 	Idle           time.Duration
 	RememberedIdle time.Duration
 	Lifetime       time.Duration
+	Max            int
+}
+
+// AuthConfirmValues holds the auth.confirm settings, for Test.
+type AuthConfirmValues struct {
+	Lifetime time.Duration
+}
+
+// AuthPINValues holds the auth.pin settings, for Test.
+type AuthPINValues struct {
+	Length int
+	Tries  int
 }
 
 // AuthAccessValues holds the auth.access settings, for Test.
@@ -991,6 +1111,10 @@ func (tv *Values) load(v *values) {
 	tv.Auth.Session.Idle = v.AuthSessionIdle
 	tv.Auth.Session.RememberedIdle = v.AuthSessionRememberedIdle
 	tv.Auth.Session.Lifetime = v.AuthSessionLifetime
+	tv.Auth.Session.Max = v.AuthSessionMax
+	tv.Auth.Confirm.Lifetime = v.AuthConfirmLifetime
+	tv.Auth.PIN.Length = v.AuthPINLength
+	tv.Auth.PIN.Tries = v.AuthPINTries
 	tv.Auth.Access.Lifetime = v.AuthAccessLifetime
 	tv.Auth.Refresh.Grace = v.AuthRefreshGrace
 	tv.Auth.Flow.Lifetime = v.AuthFlowLifetime
@@ -1034,6 +1158,10 @@ func (tv *Values) store(v *values) {
 	v.AuthSessionIdle = tv.Auth.Session.Idle
 	v.AuthSessionRememberedIdle = tv.Auth.Session.RememberedIdle
 	v.AuthSessionLifetime = tv.Auth.Session.Lifetime
+	v.AuthSessionMax = tv.Auth.Session.Max
+	v.AuthConfirmLifetime = tv.Auth.Confirm.Lifetime
+	v.AuthPINLength = tv.Auth.PIN.Length
+	v.AuthPINTries = tv.Auth.PIN.Tries
 	v.AuthAccessLifetime = tv.Auth.Access.Lifetime
 	v.AuthRefreshGrace = tv.Auth.Refresh.Grace
 	v.AuthFlowLifetime = tv.Auth.Flow.Lifetime
@@ -1089,7 +1217,7 @@ func Test(edit func(v *Values)) *All {
 	tv.store(v)
 	r := &root{cur: engine.NewSnapshot(v)}
 	return &All{
-		authGroup:   &authGroup{r: r, authSessionGroup: &authSessionGroup{r: r}, authAccessGroup: &authAccessGroup{r: r}, authRefreshGroup: &authRefreshGroup{r: r}, authFlowGroup: &authFlowGroup{r: r}, authFreshGroup: &authFreshGroup{r: r}, authCodeGroup: &authCodeGroup{r: r}, authLinkGroup: &authLinkGroup{r: r}, authInvitationGroup: &authInvitationGroup{r: r}, authDeviceGroup: &authDeviceGroup{r: r}, authPasswordGroup: &authPasswordGroup{r: r}, authThrottleGroup: &authThrottleGroup{r: r}, authCookieGroup: &authCookieGroup{r: r}, authPasskeyGroup: &authPasskeyGroup{r: r}, authOIDCGroup: &authOIDCGroup{r: r}},
+		authGroup:   &authGroup{r: r, authSessionGroup: &authSessionGroup{r: r}, authConfirmGroup: &authConfirmGroup{r: r}, authPINGroup: &authPINGroup{r: r}, authAccessGroup: &authAccessGroup{r: r}, authRefreshGroup: &authRefreshGroup{r: r}, authFlowGroup: &authFlowGroup{r: r}, authFreshGroup: &authFreshGroup{r: r}, authCodeGroup: &authCodeGroup{r: r}, authLinkGroup: &authLinkGroup{r: r}, authInvitationGroup: &authInvitationGroup{r: r}, authDeviceGroup: &authDeviceGroup{r: r}, authPasswordGroup: &authPasswordGroup{r: r}, authThrottleGroup: &authThrottleGroup{r: r}, authCookieGroup: &authCookieGroup{r: r}, authPasskeyGroup: &authPasskeyGroup{r: r}, authOIDCGroup: &authOIDCGroup{r: r}},
 		serverGroup: &serverGroup{r: r},
 	}
 }
@@ -1114,12 +1242,12 @@ type Serve struct {
 // them. The slice is a copy.
 func (c *Serve) Args() []string { return slices.Clone(c.args) }
 
-var keysServe = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38}
+var keysServe = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42}
 
 func newServe(s *engine.Snapshot[values], w *engine.Writer[values], args []string) *Serve {
 	r := &root{cur: s}
 	return &Serve{
-		authGroup:   &authGroup{r: r, authSessionGroup: &authSessionGroup{r: r}, authAccessGroup: &authAccessGroup{r: r}, authRefreshGroup: &authRefreshGroup{r: r}, authFlowGroup: &authFlowGroup{r: r}, authFreshGroup: &authFreshGroup{r: r}, authCodeGroup: &authCodeGroup{r: r}, authLinkGroup: &authLinkGroup{r: r}, authInvitationGroup: &authInvitationGroup{r: r}, authDeviceGroup: &authDeviceGroup{r: r}, authPasswordGroup: &authPasswordGroup{r: r}, authThrottleGroup: &authThrottleGroup{r: r}, authCookieGroup: &authCookieGroup{r: r}, authPasskeyGroup: &authPasskeyGroup{r: r}, authOIDCGroup: &authOIDCGroup{r: r}},
+		authGroup:   &authGroup{r: r, authSessionGroup: &authSessionGroup{r: r}, authConfirmGroup: &authConfirmGroup{r: r}, authPINGroup: &authPINGroup{r: r}, authAccessGroup: &authAccessGroup{r: r}, authRefreshGroup: &authRefreshGroup{r: r}, authFlowGroup: &authFlowGroup{r: r}, authFreshGroup: &authFreshGroup{r: r}, authCodeGroup: &authCodeGroup{r: r}, authLinkGroup: &authLinkGroup{r: r}, authInvitationGroup: &authInvitationGroup{r: r}, authDeviceGroup: &authDeviceGroup{r: r}, authPasswordGroup: &authPasswordGroup{r: r}, authThrottleGroup: &authThrottleGroup{r: r}, authCookieGroup: &authCookieGroup{r: r}, authPasskeyGroup: &authPasskeyGroup{r: r}, authOIDCGroup: &authOIDCGroup{r: r}},
 		serverGroup: &serverGroup{r: r},
 		args:        slices.Clone(args),
 	}

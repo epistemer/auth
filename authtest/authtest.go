@@ -114,7 +114,8 @@ func (c *Clock) Advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-// Values are a config's values, one field per key of interface §4.8.
+// Values are a config's values, one field per key of interface §4.8 and
+// §4.14.
 type Values struct {
 	Issuer                 string
 	Secret, SecretPrevious cfgx.Secret
@@ -143,6 +144,9 @@ type Values struct {
 	ThrottleWindow         time.Duration
 	CookieInsecure         bool
 	TrustedOrigins         []string
+	SessionMax             int           // §4.14: 0 for no cap
+	ConfirmLifetime        time.Duration // §4.14
+	PINLength, PINTries    int           // §4.14
 }
 
 // Config returns interface §4.8's defaults, with a fixed secret, the issuer
@@ -161,6 +165,7 @@ func Config(edit ...func(*Values)) auth.Config {
 		LinkLifetime: 30 * time.Minute, InvitationLifetime: 72 * time.Hour, DeviceLifetime: 2160 * time.Hour,
 		PasswordMinLength: 12, PasswordMinScore: 4, PasswordMemory: 19, PasswordTime: 1, PasswordConcurrency: runtime.NumCPU(),
 		ThrottleFree: 5, ThrottleCeiling: 15 * time.Minute, ThrottleWindow: time.Hour,
+		ConfirmLifetime: 2 * time.Minute, PINLength: 6, PINTries: 5,
 	}
 	for _, e := range edit {
 		e(&v)
@@ -199,6 +204,10 @@ func (c config) AuthThrottleCeiling() time.Duration       { return c.v.ThrottleC
 func (c config) AuthThrottleWindow() time.Duration        { return c.v.ThrottleWindow }
 func (c config) AuthCookieInsecure() bool                 { return c.v.CookieInsecure }
 func (c config) AuthTrustedOrigins() []string             { return slices.Clone(c.v.TrustedOrigins) }
+func (c config) AuthSessionMax() int                      { return c.v.SessionMax }
+func (c config) AuthConfirmLifetime() time.Duration       { return c.v.ConfirmLifetime }
+func (c config) AuthPINLength() int                       { return c.v.PINLength }
+func (c config) AuthPINTries() int                        { return c.v.PINTries }
 
 type directory struct {
 	mu      sync.Mutex

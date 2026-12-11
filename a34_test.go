@@ -937,3 +937,41 @@ func TestA34EventsHoldNoSecret(t *testing.T) {
 		}
 	}
 }
+
+// §5.16.19: wrong codes in an address flow count toward §5.8, with the
+// folded address as the login, so a new flow doesn't start them again; a
+// user's sign-in keeps its own counters, which a stranger can't run up.
+func TestProveAddressThrottled(t *testing.T) {
+	k := newExtKit(t, func(c *extConfig) { c.free = 2 })
+	stranger := WithClient(k.ctx, Client{Addr: netip.MustParseAddr("198.51.100.7")})
+	wrong := func() error {
+		f, err := k.ProveAddress(stranger, ChannelSMS, applicantPhone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.Challenge(stranger, f.Token, MethodSMSCode)
+		_, err = k.Prove(stranger, f.Token, SMSCode("000000"))
+		return err
+	}
+	for i := range 2 {
+		if err := wrong(); !errors.Is(err, ErrBadCode) {
+			t.Fatalf("wrong %d: %v", i, err)
+		}
+	}
+	if err := wrong(); !errors.Is(err, ErrTooManyAttempts) {
+		t.Fatalf("a third wrong code, in a new flow: %v", err)
+	}
+	// Another address, from another client, is counted apart.
+	other := WithClient(k.ctx, Client{Addr: netip.MustParseAddr("192.0.2.44")})
+	f2, _ := k.ProveAddress(other, ChannelSMS, "+201009999999")
+	k.Challenge(other, f2.Token, MethodSMSCode)
+	if _, err := k.Prove(other, f2.Token, SMSCode("000000")); !errors.Is(err, ErrBadCode) {
+		t.Fatalf("another address: %v", err)
+	}
+	k.addUser(t, "+201001234567", User{ID: "u3", Name: "applicant"}, goodPassword)
+	owner := WithClient(k.ctx, Client{Addr: netip.MustParseAddr("203.0.113.9")})
+	f, _ := k.SignIn(owner, "+201001234567", Cookie())
+	if _, err := k.Prove(owner, f.Token, Password(goodPassword)); errors.Is(err, ErrTooManyAttempts) {
+		t.Fatalf("the user's own sign-in was throttled: %v", err)
+	}
+}

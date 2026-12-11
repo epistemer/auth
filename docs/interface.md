@@ -1624,7 +1624,8 @@ proves anything.
     against too. Sweep keeps each of these counters its hour. It answers as
     §5.1.5 says whatever happened.
 19. A code proof counts toward §5.8's counters, with the folded address as
-    the login.
+    the login. A user's own sign-in is counted by the user, not the login,
+    so failures here never run up a user's counters.
 20. `Finish` spends the flow and returns the address and its channel in
     `Result`. It makes no session and changes nothing for any user. The
     proof is the app's to keep, for an applicant or for a user's new

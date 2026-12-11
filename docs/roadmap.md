@@ -184,5 +184,5 @@ of power commits with its own data. Additive (A40,
 
 | ✓ | Item | Done when |
 |---|---|---|
-| ☐ | M11.1 `auth/accesspg`, `(*Perm).Level()`, `access.Lookup` (A40) | §5.10.11–14 each have a test that fails without the code that keeps them, run against PostgreSQL in CI |
+| ☑ | M11.1 `auth/accesspg`, `(*Perm).Level()`, `access.Lookup` (A40) | §5.10.11–14 each have a test that fails without the code that keeps them, run against PostgreSQL in CI |
 | ☐ | M11.2 release: v0.7.0, then `accesspg` requires it with no replace and is tagged `accesspg/v0.1.0` | An app outside this repository can `go get` it |

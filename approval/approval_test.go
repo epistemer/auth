@@ -350,14 +350,15 @@ func TestReason(t *testing.T) {
 	s := approval.New()
 	ctx := context.Background()
 	id := propose(t, c, s, ann)
-	for _, reason := range []string{strings.Repeat("ب", 1001), "bell\a", "\xff"} {
+	for _, reason := range []string{strings.Repeat("ب", 1001), "bell\a", "\xff", "next\u0085line", "csi\u009b2J"} {
 		err := inTx(t, c, func(tx pgx.Tx) error { _, err := s.Reject(ctx, tx, id, bob, reason); return err })
 		if !errors.Is(err, approval.ErrReason) {
 			t.Fatalf("Reject(%q) = %v, want ErrReason", reason, err)
 		}
 	}
 	err := inTx(t, c, func(tx pgx.Tx) error {
-		_, err := s.Reject(ctx, tx, id, bob, strings.Repeat("ب", 1000))
+		// A line break, a tab and a right-to-left mark are text.
+		_, err := s.Reject(ctx, tx, id, bob, strings.Repeat("ب", 997)+"\n\t\u200f")
 		return err
 	})
 	if err != nil {
@@ -404,12 +405,15 @@ func TestProposeNeeds(t *testing.T) {
 	s := approval.New()
 	good := approval.Proposal{Action: "a", Subject: shop, By: ann}
 	for name, p := range map[string]approval.Proposal{
-		"no action":    {Subject: shop, By: ann},
-		"long action":  {Action: strings.Repeat("a", 201), Subject: shop, By: ann},
-		"no type":      {Action: "a", Subject: approval.Subject{ID: "1"}, By: ann},
-		"no proposer":  {Action: "a", Subject: shop},
-		"no kind":      {Action: "a", Subject: shop, By: approval.Actor{ID: "1"}},
-		"control char": {Action: "a\n", Subject: shop, By: ann},
+		"no action":      {Subject: shop, By: ann},
+		"long action":    {Action: strings.Repeat("a", 201), Subject: shop, By: ann},
+		"no type":        {Action: "a", Subject: approval.Subject{ID: "1"}, By: ann},
+		"no proposer":    {Action: "a", Subject: shop},
+		"no kind":        {Action: "a", Subject: shop, By: approval.Actor{ID: "1"}},
+		"control char":   {Action: "a\n", Subject: shop, By: ann},
+		"C1 control":     {Action: "a\u009b", Subject: shop, By: ann},
+		"C1 in an id":    {Action: "a", Subject: approval.Subject{Type: "t", ID: "1\u0085"}, By: ann},
+		"no proposer id": {Action: "a", Subject: shop, By: approval.Actor{Kind: "staff"}},
 	} {
 		err := inTx(t, c, func(tx pgx.Tx) error { _, err := s.Propose(context.Background(), tx, p); return err })
 		if err == nil {
@@ -421,6 +425,13 @@ func TestProposeNeeds(t *testing.T) {
 	}
 	if err := inTx(t, c, func(tx pgx.Tx) error { _, err := s.Approve(context.Background(), tx, 1, approval.Actor{}); return err }); err == nil {
 		t.Fatal("Approve took no one")
+	}
+	// An approver whose id the app lost is no one either (§5.17.1).
+	if err := inTx(t, c, func(tx pgx.Tx) error {
+		_, err := s.Approve(context.Background(), tx, 1, approval.Actor{Kind: "staff"})
+		return err
+	}); err == nil {
+		t.Fatal("Approve took a kind with no id")
 	}
 }
 

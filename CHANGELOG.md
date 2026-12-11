@@ -4,7 +4,10 @@ All notable changes to this module and its nested modules (`authschema`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [approval/v0.1.0] - 2026-12-11
+
+Only the nested module `approval` is tagged; the root stays at v0.6.0.
+Reviewed before the tag ([review 0030](docs/reviews/0030-a39-approval.md)).
 
 ### Added
 - `auth/approval` (A39, neozp#24), a nested module: an action that waits
@@ -14,6 +17,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   that hears each event for the app's audit trail (neozp ADR 0003); `Schema` is the
   table for one of the app's migrations, with a check and a trigger that
   keep the proposer from approving and a decision final.
+
+### Fixed (before the tag, from the review)
+- Names, ids and reasons refuse every Unicode control character, C1
+  included; a reason still takes a line break and a tab.
+- An actor, proposing or deciding, needs an id as well as a kind.
 
 ## [v0.6.0] - 2026-12-11
 

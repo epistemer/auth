@@ -24,9 +24,10 @@ taken for you, what's next, and what's waiting on you.
   for about 69 hours. It was calibrated with a planted bug in each half and
   found both ([review 0029](reviews/0029-a34-a38.md)). Fixed after the pass:
   Sweep dropped a client's send counter before its hour.
-- **Next:** tag v0.6.0, then a PR that makes authschema require it, then
-  authschema/v0.4.0. In messages, `authmessages` must render
-  `MsgAddressCode` (no `User`) and `MsgPINChanged`; that is a board item.
+- **Released:** v0.6.0 on #43's merge commit (f687acf); authschema
+  requires it with no replace (#44) and is tagged authschema/v0.4.0.
+- **Next:** in messages, `authmessages` must render `MsgAddressCode` (no
+  `User`) and `MsgPINChanged`; that is a board item.
 - **Waiting on you:** nothing.
 
 ## 2026-12-11: what a mobile payments app needs from auth (analysis only)

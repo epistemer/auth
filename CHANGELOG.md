@@ -1,8 +1,18 @@
 # Changelog
 
-All notable changes to this module and its nested modules (`authschema`).
+All notable changes to this module and its nested modules (`authschema`, `accesspg`).
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- `auth/accesspg` (A39), a nested module: `auth/access`'s groups, grants and
+  memberships in the app's PostgreSQL, every method on the `Querier` it is
+  given (the app's `pgx.Tx`, or the pool), so a change of power commits with
+  the app's own data. `Schema`, `ErrSchema`, `Querier`, `New`, `WithOwner`,
+  and the methods of `auth/access` ([ADR 0013](docs/adr/0013-access-in-postgresql.md)).
+- `access`: `(*Perm).Level()` and `Lookup(key)`, which a second store needs.
 
 ## [v0.6.0] - 2026-12-11
 

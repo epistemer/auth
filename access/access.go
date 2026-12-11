@@ -87,6 +87,10 @@ func (p *Perm) Key() string { return p.key }
 // Kind is the kind of resource a ScopedPermission is about, or "" (A31).
 func (p *Perm) Kind() string { return p.kind }
 
+// Level is the level the permission asks of a session: auth.Verified unless
+// it was declared with another (A39).
+func (p *Perm) Level() auth.Level { return p.level }
+
 // T returns the permission's text in ctx's locale; "" for a handle that
 // wasn't declared.
 func (p *Perm) T(ctx context.Context, args ...any) string {
@@ -111,6 +115,12 @@ func Permissions() []*Perm {
 	slices.SortFunc(out, func(a, b *Perm) int { return strings.Compare(a.key, b.key) })
 	return out
 }
+
+// Lookup returns the permission declared with key, or nil when no code
+// declares it (A39). A store other than this package's reads a grant's key
+// back through it, and asks whether a handle is declared with
+// Lookup(p.Key()) == p.
+func Lookup(key string) *Perm { return lookup(key) }
 
 func lookup(key string) *Perm {
 	mu.Lock()

@@ -53,7 +53,7 @@ jobs:
       - name: Run staticcheck
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
-          for m in . authschema passkey oidc apikey examples/shop; do
+          for m in . authschema passkey oidc apikey accesspg examples/shop; do
             (cd "$m" && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
           done
 
@@ -61,7 +61,7 @@ jobs:
       - name: Check every go.mod is tidy
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.26.x'
         run: |
-          for m in . authschema passkey oidc apikey examples/shop; do
+          for m in . authschema passkey oidc apikey accesspg examples/shop; do
             (cd "$m" && go mod tidy -diff)
           done
 
@@ -85,6 +85,15 @@ jobs:
             exit 1
           fi
 
+      # ADR 0013: accesspg's tests need PostgreSQL. The Linux runner has one
+      # installed; elsewhere they skip.
+      - name: Start PostgreSQL
+        if: runner.os == 'Linux'
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -c "alter user postgres password 'postgres'"
+          echo "AUTH_TEST_POSTGRES=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" >> "$GITHUB_ENV"
+
       - name: Run tests with race detector
         run: go test -race ./...
 
@@ -92,7 +101,7 @@ jobs:
       # generated settings, and the check that they satisfy auth.Config.
       - name: Test nested modules
         run: |
-          for m in authschema passkey oidc apikey examples/shop; do
+          for m in authschema passkey oidc apikey accesspg examples/shop; do
             echo "== $m"
             (cd "$m" && go vet ./... && go test -race ./...)
           done

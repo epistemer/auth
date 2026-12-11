@@ -3,6 +3,32 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-11: A39, access in PostgreSQL (M11.1)
+
+- **Asked by you:** [neozp#30](https://github.com/epistemer/neozp/issues/30),
+  under your rule that work not blocked on a business or API decision gets
+  done. A payments app needs a change of power to commit with its approval
+  and audit line, which bbolt can't join.
+- **Landed** ([ADR 0013](adr/0013-access-in-postgresql.md), interface §4.15,
+  §5.10.11–14): a nested module `auth/accesspg`, the same groups and rules
+  over three tables in the app's database, every method on the `Querier` it
+  is given. Permissions are still declared with `auth/access`, which gains
+  `(*Perm).Level()` and `access.Lookup`.
+- **Decided for you** (additive, under neozp D19, so yours to overturn):
+  a PostgreSQL store rather than bbolt updated after commit, because a
+  reconcile window leaves a revoked admin passing checks; the transaction
+  passed explicitly, not in the context; `Schema` applied by the app's own
+  migrations.
+- **Tests:** against PostgreSQL 16 here and on CI's Linux runners. Each rule
+  of §5.10.11–14 was checked by breaking the code that keeps it: without
+  root's row write two racing removals empty root; with only a row lock they
+  empty it under repeatable read; without the key share a racing delete
+  aborts the joiner's transaction.
+- **Not yet reviewed by the other model family:** no Gemini or Copilot CLI
+  runs in this session. The PR asks GitHub's Copilot reviewer instead.
+- **Next:** M11.2, release v0.7.0, then `accesspg/v0.1.0` with no replace.
+- **Waiting on you:** nothing.
+
 ## 2026-12-11: A34-A38, confirmations, PINs, session caps, sign-out, addresses (v0.6.0)
 
 - **Asked by you:** neozp D18, the five gaps below, each as its default and

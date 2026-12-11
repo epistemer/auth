@@ -24,7 +24,8 @@ The app owns its users. This package owns how they prove who they are:
 - **Devices.** A device the user chose to remember can stand for the second
   proof, if the user's policy allows it.
 - **Permissions** declared in code, with groups and memberships
-  (`auth/access`).
+  (`auth/access`), kept in bbolt or, with `auth/accesspg`, in the app's
+  PostgreSQL inside the app's own transaction.
 
 It stores its data in the app's bbolt file, takes its configuration through a
 getter interface ([cfgx](https://github.com/epistemer/cfgx)), and returns
@@ -38,6 +39,7 @@ go get github.com/epistemer/auth
 go get github.com/epistemer/auth/authschema # the cfgx schema fragment, for the app's settings
 go get github.com/epistemer/auth/passkey    # passkeys, if the app offers them
 go get github.com/epistemer/auth/oidc       # sign-in with an OpenID Connect provider
+go get github.com/epistemer/auth/accesspg   # groups in the app's PostgreSQL (after accesspg/v0.1.0)
 go get github.com/epistemer/auth/apikey     # API keys for partners
 ```
 

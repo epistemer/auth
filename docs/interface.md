@@ -959,6 +959,55 @@ declares all four, so a generated config has them.
 | `pin.tries` | `AuthPINTries() int` | 5 | 3 to 10 |
 | `session.max` | `AuthSessionMax() int` | 0, no cap | 0 to 100 |
 
+### 4.15 `auth/accesspg` (A39)
+
+`auth/access` over the app's PostgreSQL, so that a change of power commits
+with the app's own data ([ADR 0013](adr/0013-access-in-postgresql.md)).
+Permissions are declared with `auth/access`; `Root`, `Group` and `GroupID`
+are its.
+
+```go
+// In auth/access, for a second store (A39):
+func (p *Perm) Level() auth.Level   // the level it asks of a session
+func Lookup(key string) *Perm       // the handle declared with key, or nil
+
+package accesspg // import "github.com/epistemer/auth/accesspg"
+
+var Schema string   // the tables and root; the app applies it as a migration
+var ErrSchema error // New's answer when the tables are missing or older
+
+// Querier is a pgx.Tx, *pgxpool.Pool or *pgx.Conn.
+type Querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+type Option func(*Access)
+func WithOwner(o access.Owner) Option
+
+func New(ctx context.Context, pool *pgxpool.Pool, opts ...Option) (*Access, error)
+
+func (ac *Access) Can(p *access.Perm) auth.Requirement // reads through the pool
+func (ac *Access) CanOn(p *access.Perm, res auth.Resource) auth.Requirement
+func (ac *Access) Check(ctx context.Context, q Querier, id auth.UserID, p *access.Perm) error
+func (ac *Access) CheckOn(ctx context.Context, q Querier, id auth.UserID, p *access.Perm, res auth.Resource) error
+
+func (ac *Access) CreateGroup(ctx context.Context, q Querier, name string) (access.Group, error)
+func (ac *Access) RenameGroup(ctx context.Context, q Querier, id access.GroupID, name string) error
+func (ac *Access) DeleteGroup(ctx context.Context, q Querier, id access.GroupID) error
+func (ac *Access) Grant(ctx context.Context, q Querier, id access.GroupID, p *access.Perm) error
+func (ac *Access) Withdraw(ctx context.Context, q Querier, id access.GroupID, p *access.Perm) error
+func (ac *Access) Join(ctx context.Context, q Querier, u auth.UserID, id access.GroupID) error
+func (ac *Access) Leave(ctx context.Context, q Querier, u auth.UserID, id access.GroupID) error
+func (ac *Access) RemoveUser(ctx context.Context, q Querier, u auth.UserID) error
+func (ac *Access) Groups(ctx context.Context, q Querier) ([]access.Group, error)
+func (ac *Access) GroupsOf(ctx context.Context, q Querier, u auth.UserID) ([]access.Group, error)
+func (ac *Access) Members(ctx context.Context, q Querier, id access.GroupID) ([]auth.UserID, error)
+func (ac *Access) Granted(ctx context.Context, q Querier, id access.GroupID) ([]*access.Perm, error)
+func (ac *Access) Stale(ctx context.Context, q Querier) ([]string, error)
+```
+
 ## 5. Rules
 
 ### 5.1 Flows
@@ -1289,6 +1338,23 @@ the OIDC section add their own.
    in its own condition, so a talk handed to someone else in between isn't
    overwritten. `Owner` answers `("", nil)` for an id it can't read or doesn't
    know and returns an error only for an outage.
+11. *(A39)* `auth/accesspg` keeps rules 1–10 over the app's PostgreSQL. Each
+   method runs on the `Querier` it is given, so a write in the app's
+   transaction commits or rolls back with it, and a `Check` in it sees its
+   own uncommitted changes.
+12. *(A39)* A refusal of `accesspg` runs no statement that fails: a missing
+   group, root's last member, an undeclared permission, a group name or id
+   with a zero byte or not UTF-8, and a user id that is empty, has a zero
+   byte or isn't UTF-8, are answered before any such statement, so the
+   caller's transaction stays usable.
+13. *(A39)* Root keeps a member under concurrency. A removal from root writes
+   root's row before it counts, so of two transactions racing to take root's
+   last two members, the second waits and is refused under read committed,
+   or fails with a serialization error under repeatable read.
+14. *(A39)* A write that needs a group (`Grant`, `Withdraw`, `Join`, `Leave`)
+   holds a key share of its row, so a concurrent `DeleteGroup` waits for it,
+   or the write finds no group; it never fails on the foreign key. Reads take
+   no lock and run in a read-only transaction.
 
 ### 5.11 Events
 
@@ -2022,6 +2088,10 @@ keys and a token endpoint), in `oidc`'s tests:
 - `Sweep` removes expired flows, codes, links, sessions, devices and
   counters. The app schedules it; an hourly run is enough.
 - An app runs as one process, as it already does with cfgx's store.
+- *(A39)* `auth/accesspg` keeps groups, grants and memberships in three
+  tables of the app's PostgreSQL, `auth_access_groups`, `auth_access_grants`
+  and `auth_access_members`, which `Schema` creates. An app uses it or the
+  bbolt bucket, not both.
 - The file holds credentials, so it is backed up like the database.
 - Creating a user in the app's database and setting a credential here are
   not one transaction. The order is: create the user, commit, then `Invite`
@@ -2090,3 +2160,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A36 | 2026-12-11 | §4.14, §5.16.12–15 | neozp D18: `session.max`, a cap on a user's live sessions that a sign-in's `Finish` enforces. Adds `FlowSessions`, `Replace` and `ErrSessionLimit`, and `Flow.NewDevice` |
 | A37 | 2026-12-11 | §4.14, §5.16.16 | neozp D18: `SignOutRefresh` ends a bearer session from its refresh token, for a client whose access token has expired |
 | A38 | 2026-12-11 | §4.14, §5.16.17–20 | neozp D18: `ProveAddress` proves control of an address that no user need hold: `PurposeAddress`, `MsgAddressCode`, `Result.Address`, `Result.Channel` and `ErrBadAddress`. Its sends are also capped per client address. The four new settings are optional getters, so `auth.Config` is unchanged |
+| A39 | 2026-12-11 | §4.7, §4.15, §5.10.11–14, §8 | A nested module `auth/accesspg`: `auth/access` with its groups, grants and memberships in the app's PostgreSQL, every method on the `Querier` it is given, so a change of power commits with the app's data ([ADR 0013](adr/0013-access-in-postgresql.md), neozp#30). The core gains `(*Perm).Level()` and `access.Lookup(key)`, which a second store needs. Additive, under neozp D19 |

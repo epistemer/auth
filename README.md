@@ -141,6 +141,18 @@ auth keeps no ownership data.
 `Verify` checks one without writing, and `key.Can(ctx, ac, p)` admits it
 only for what its scopes name and its owner still holds.
 
+### Confirming one action, PINs and other phone needs
+
+`Confirm(ctx, sess, purpose)` is a step-up whose `Finish` leaves the
+session one confirmation of that purpose (say, a transfer of a sum to
+someone), which `Spend` uses up once, within two minutes. A PIN
+(`MethodPIN`) can prove such a step-up and nothing else: it never signs
+in, counts as no factor and locks after five wrong tries. `session.max`
+caps the sessions a user holds, `Flow.NewDevice` says a sign-in comes from
+a device the user hasn't registered, `SignOutRefresh` ends a bearer
+session with its refresh token alone, and `ProveAddress` proves a phone or
+email that no user holds yet.
+
 ### OpenID Connect
 
 `auth/oidc` signs in with a provider by the authorization code flow, with
@@ -174,7 +186,7 @@ cover signing in, stepping up, recovery and permissions, and
 passkeys, a provider with sign-up, a step-up before payouts, and an
 end-to-end test.
 
-## What's not in v0.5
+## What's not in v0.6
 
 A breach-corpus lookup, drawing QR codes (ui's `components.QR`), an API key's
 expiry, handlers and pages, and signing in by emailed

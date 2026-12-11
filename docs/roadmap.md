@@ -162,3 +162,16 @@ From Confab's I3 findings, decided by epistemer on 2026-12-02 (neozp D13).
 | ☑ | M9.3 `auth/apikey` and `apikeytest` (A33, [ADR 0011](adr/0011-api-keys.md)) | A wrong, revoked or stronger-than-owner key is refused |
 | ☐ | M9.4 handlers' `authguard` admits a key (handlers' work, see status.md) | Confab deletes its own key code |
 
+### M10 — Confirmations, PINs, session caps, sign-out, addresses (v0.6.0)
+
+From a mobile payments app's needs, decided by epistemer on 2026-12-11
+(neozp D18), each as its default. All additive ([ADR 0012](adr/0012-a34-a38.md)).
+
+| ✓ | Item | Done when |
+|---|---|---|
+| ☑ | M10.1 `Confirm` and `Spend` (A34) | A confirmation is spent once, for its purpose, by its session, within `confirm.lifetime`; concurrent spends give one success |
+| ☑ | M10.2 the PIN (A35) | A PIN proves only in a step-up, is no factor, locks after `pin.tries` in its own transaction, and survives a secret rotation |
+| ☑ | M10.3 `session.max`, `FlowSessions`, `Replace`, `Flow.NewDevice` (A36) | Concurrent sign-ins can't pass the cap; `Replace` ends only the user's own session |
+| ☑ | M10.4 `SignOutRefresh` (A37) | A refresh token alone ends its session, replaced or not, and answers alike for any token |
+| ☑ | M10.5 `ProveAddress` (A38) | It makes no session and reaches no user; its sends are capped per address and per client |
+| ☑ | M10.6 authschema's keys and authtest's fields | The generated settings satisfy the optional getters, with their ranges |

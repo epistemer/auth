@@ -1620,7 +1620,9 @@ proves anything.
     under §5.3: one live code, `code.resend`, `code.hourly` for the
     address, and `code.hourly` too for the client's address across every
     `ProveAddress` flow, so one client can't send codes to many numbers.
-    It answers as §5.1.5 says whatever happened.
+    The address's `code.hourly` is the one sign-in codes to it count
+    against too. Sweep keeps each of these counters its hour. It answers as
+    §5.1.5 says whatever happened.
 19. A code proof counts toward §5.8's counters, with the folded address as
     the login.
 20. `Finish` spends the flow and returns the address and its channel in

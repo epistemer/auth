@@ -2,9 +2,11 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"net/netip"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -828,5 +830,110 @@ func TestPINLockedInTheTransaction(t *testing.T) {
 	}
 	if st, _ := k.PINState(k.ctx, "u1"); !st.Locked {
 		t.Fatal("the right PIN unlocked it")
+	}
+}
+
+// §5.16.9, §5.7: a PIN is no second factor. On an unverified session it
+// leaves the session unverified, and a bare Require still refuses it.
+func TestPINIsNoSecondFactor(t *testing.T) {
+	k := newExtKit(t, nil, WithPolicy(allowUnverified))
+	full := twoFactorSignIn(t, k, nil).Session
+	if _, err := k.setPIN(t, full, testPIN); err != nil {
+		t.Fatal(err)
+	}
+	f, err := k.signIn(t, "sara", goodPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := k.Finish(k.ctx, f.Token)
+	if err != nil || res.Session.Verified {
+		t.Fatalf("password only: %+v %v", res.Session, err)
+	}
+	up, err := k.pinStepUp(t, res.Session, testPIN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up.Verified {
+		t.Fatal("the step-up's flow says verified")
+	}
+	res, err = k.Finish(withSession(k.ctx, res.Session), up.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Session.Verified {
+		t.Fatal("a password and a PIN made a verified session")
+	}
+	if err := k.Check(withSession(k.ctx, res.Session)); !errors.Is(err, ErrNotVerified) {
+		t.Fatalf("Require(): %v", err)
+	}
+}
+
+// §5.16.18: Sweep keeps a client's send counter its hour, however short
+// throttle.window is.
+func TestSweepKeepsClientSends(t *testing.T) {
+	k := newExtKit(t, func(c *extConfig) { c.window = time.Minute })
+	ctx := WithClient(k.ctx, Client{Addr: netip.MustParseAddr("198.51.100.7")})
+	send := func(to string) bool {
+		f, err := k.ProveAddress(ctx, ChannelSMS, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := k.sentCount()
+		k.Challenge(ctx, f.Token, MethodSMSCode)
+		return k.sentCount() > n
+	}
+	for i := range 5 {
+		if !send("+2010000000" + string(rune('0'+i))) {
+			t.Fatalf("send %d", i)
+		}
+	}
+	k.clock.advance(10 * time.Minute)
+	if err := k.Sweep(k.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if send("+201000000099") {
+		t.Fatal("a sixth number after a sweep")
+	}
+}
+
+// Never log, record or return a secret: no event or error of a PIN or an
+// address proof holds the PIN or the code.
+func TestA34EventsHoldNoSecret(t *testing.T) {
+	k := newExtKit(t, func(c *extConfig) { c.pinTries = 3 })
+	s := twoFactorSignIn(t, k, nil).Session
+	if _, err := k.setPIN(t, s, testPIN); err != nil {
+		t.Fatal(err)
+	}
+	var errs []error
+	_, err := k.pinStepUp(t, s, testPIN)
+	errs = append(errs, err)
+	for range 3 {
+		_, err := k.pinStepUp(t, s, "731942")
+		errs = append(errs, err)
+	}
+	_, err = k.setPIN(t, s, "111111")
+	errs = append(errs, err)
+	f, _ := k.ProveAddress(k.ctx, ChannelSMS, applicantPhone)
+	k.Challenge(k.ctx, f.Token, MethodSMSCode)
+	code := k.lastCode(t, applicantPhone)
+	_, err = k.Prove(k.ctx, f.Token, SMSCode("000000"))
+	errs = append(errs, err)
+	k.Prove(k.ctx, f.Token, SMSCode(code))
+	k.Finish(k.ctx, f.Token)
+	secrets := []string{testPIN, "731942", "111111", code, f.Token}
+	for _, e := range k.events.all {
+		text := fmt.Sprintf("%+v", e)
+		for _, sec := range secrets {
+			if strings.Contains(text, sec) {
+				t.Errorf("event %s holds a secret: %s", e.Kind, text)
+			}
+		}
+	}
+	for _, e := range errs {
+		for _, sec := range secrets {
+			if e != nil && strings.Contains(e.Error(), sec) {
+				t.Errorf("error holds a secret: %v", e)
+			}
+		}
 	}
 }

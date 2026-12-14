@@ -954,9 +954,9 @@ var ErrBadAddress // Invalid: empty, too long, or not of the channel's kind
 
 // A42. Signs up a user new to auth from a ProveAddress flow that proved
 // the user's own address: the first password and a verified session in one
-// Finish. It needs NewPassword; RememberDevice and Remember apply.
+// Finish. It needs NewPassword; NewPIN, RememberDevice and Remember apply.
 func SignUp(id UserID, c Carrier) FinishOption // ProveAddress; any other flow ignores it
-var ErrNotNew // Conflict: auth already holds a credential, a device or a live session for the user
+var ErrNotNew // Conflict: auth already holds something for the user (§5.16.26)
 // ErrBadAddress also refuses a SignUp whose user's address on the channel isn't the proved one.
 ```
 
@@ -1813,24 +1813,36 @@ proves anything.
     `Result` carries the session, its tokens or cookie, the device token
     when `RememberDevice` was given, and the address and channel as rule
     20 says. Without `NewPassword` it is `ErrPasswordRequired`; the
-    password is checked as `SetPassword` checks it.
-25. The `Directory` must know `id` (`ErrNoUser`) and not have it disabled
-    (`ErrUserDisabled`), and its `Address` for `id` on the flow's channel,
-    read at `Finish`, must fold (§5.3) to the address the flow proved.
-    Otherwise it is `ErrBadAddress`, recorded as `session.refused` with
-    reason `address`.
+    password is checked as `SetPassword` checks it. With `NewPIN(pin)` the
+    same transaction also sets the user's PIN, checked as §5.16.6 says
+    (`ErrPINWeak`), and records `pin.set`; it sends no `MsgPINChanged`. `c`
+    must be `Cookie()` or `Bearer()`: any other carrier is an error for the
+    code, returned before anything is read or written.
+25. The `Directory` must know `id` (`ErrNoUser`), and its `Address` for
+    `id` on the flow's channel, read at `Finish`, must fold (§5.3) to the
+    address the flow proved. Otherwise it is `ErrBadAddress`, recorded as
+    `session.refused` with reason `address`. Only then is a disabled user
+    `ErrUserDisabled`, so a proof of one address learns nothing of the
+    users at another.
 26. The user must be new to auth: no credential of any method (a
     password, a PIN, a factor, recovery codes, a module's), no registered
-    device and no live session. This is judged under the write lock, so of
-    two sign-ups of one user, or a sign-up and a `SetPassword`, only the
-    first succeeds. Otherwise it is `ErrNotNew`, recorded with reason
-    `not_new`.
+    device, no session it hasn't ended (an expired one too), no invitation
+    that is unspent and unexpired, and no `Recover` or `Accept` flow under
+    way: the test `Link` uses for a user new to auth. It is read
+    before the password is hashed, so a user who isn't new costs no hash,
+    and judged again under the write lock, so of two sign-ups of one user,
+    or a sign-up and a `SetPassword`, only the first succeeds. Otherwise
+    it is `ErrNotNew`, recorded with reason `not_new`.
 27. The session is verified. The address is the only proof a new user has,
     and the same `Finish` sets the only other method it will have; §5.7.1
     can't apply to a user with nothing. `RememberDevice` registers the
     device, the account's first, and sends no `MsgNewDevice`: it would
     reach the address that just proved itself on that device. The first
-    password sends no `MsgPasswordChanged`, as with `SetPassword`.
+    password sends no `MsgPasswordChanged`, as with `SetPassword`. The
+    session's proofs keep the time they were proved, not the time of
+    `Finish`, so §5.1.9's freshness counts from the code: an app that sets
+    the PIN with the sign-up passes `NewPIN` to this `Finish`, since an
+    `Enroll` of the PIN later may need a step-up.
 28. A refused `Finish` writes nothing: the flow keeps its proof and can
     still end without `SignUp`, as rule 20 says. Any flow but
     `ProveAddress` ignores `SignUp`.
@@ -2348,6 +2360,6 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A38 | 2026-12-11 | §4.14, §5.16.17–20 | neozp D18: `ProveAddress` proves control of an address that no user need hold: `PurposeAddress`, `MsgAddressCode`, `Result.Address`, `Result.Channel` and `ErrBadAddress`. Its sends are also capped per client address. The four new settings are optional getters, so `auth.Config` is unchanged |
 | A39 | 2026-12-11 | §4.15, §5.17 | neozp#24: a nested module `auth/approval`, a second person's approval of an action, in the app's PostgreSQL transaction: `Propose`, `Approve` (never by the proposer), `Reject` (the proposer's own is a withdrawal), `Waiting`, `Open`, a `Recorder` for the app's audit trail, and `Schema` for the app's migration ([ADR 0013](adr/0013-second-approval.md)). Additive, so this package's call under neozp D19 |
 | A40 | 2026-12-11 | §4.7, §4.16, §5.10.11–14, §8 | A nested module `auth/accesspg`: `auth/access` with its groups, grants and memberships in the app's PostgreSQL, every method on the `Querier` it is given, so a change of power commits with the app's data ([ADR 0014](adr/0014-access-in-postgresql.md), neozp#30). The core gains `(*Perm).Level()` and `access.Lookup(key)`, which a second store needs. Additive, under neozp D19 |
-| A42 | 2026-12-14 | §4.14, §5.16.24–30 | `SignUp(id, c)`, a `FinishOption` for a `ProveAddress` flow: a user the app's `Directory` knows, new to auth, whose own address the flow proved, gets a first password and a verified session in one `Finish`. Adds `ErrNotNew`. For a mobile app whose applicant proves a phone, applies and is signed in to follow the application, and a member registered by another who confirms the phone on first use. Rule 30 is the trade-off. Additive, under neozp D19 |
+| A42 | 2026-12-14 | §4.14, §5.16.24–30 | `SignUp(id, c)`, a `FinishOption` for a `ProveAddress` flow: a user the app's `Directory` knows, new to auth, whose own address the flow proved, gets a first password and a verified session in one `Finish`. Adds `ErrNotNew`. For a mobile app whose applicant proves a phone, applies and is signed in to follow the application, and a member registered by another who confirms the phone on first use. Rule 30 is the trade-off. After the PR's review: rule 25 checks the address before the disabled flag; rule 26 uses `Link`'s test of a user new to auth (expired sessions, invitations and `Recover` or `Accept` flows count) and reads it before hashing; rule 24 refuses a carrier other than a cookie or a bearer and takes `NewPIN`, which sets the PIN in the same write (rule 27 says why). Additive, under neozp D19 |
 | A43 | 2026-12-14 | §4.14 | `CheckPIN(pin)` judges a new PIN as `NewPIN`'s `Finish` does, so an app can refuse a weak PIN before it commits what the PIN goes with (an application that signs its applicant up, then enrolls the PIN). It reads no user and changes nothing. Additive, under neozp D19 |
 | A41 | 2026-12-14 | §4.14, §5.16.21–23 | `KeepTokens()`, a `FinishOption`: a step-up or confirmation of a bearer session verified before it keeps its tokens, so a mobile client with a fixed API isn't signed out by confirming a payment. Its tokens gain the step-up's freshness (rule 23, the trade-off). Additive, under neozp D19 |

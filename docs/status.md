@@ -3,6 +3,32 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14: A42 and A43 after review; A41's rules 21 and 23
+
+- **Reviewed** by Gemini on PRs #50 and #51, eight findings, all taken.
+  A41 (rules 21 and 23) is in its own entry below.
+- **Fixed in `SignUp`** (interface §5.16.24–27, amendment A42), each with
+  a test that fails without it:
+  - A carrier other than `Cookie()` or `Bearer()` was accepted; it is now
+    refused before anything is read or written.
+  - A disabled user was reported before the address was checked, so a
+    proof of one address told whether a user at another was disabled. The
+    address comes first now.
+  - "New to auth" ignored expired sessions, an unused invitation (which
+    `Accept` could later use to set a password over the sign-up's) and a
+    `Recover` flow under way. It is now the test `Link` already uses.
+  - The password was hashed before newness was known. A read-only check
+    comes first, and the write lock judges it again.
+  - The session's proofs are dated when the code was proved, so an
+    `Enroll` of the PIN after a long application form could need a
+    step-up the client has no screen for. `SignUp` now takes `NewPIN`
+    and sets the PIN in the same write (`pin.set`, no `MsgPINChanged`);
+    rule 27 says why.
+- **Tests:** `TestSignUpRefuses` (two new cases and the empty carrier),
+  `TestSignUpNotNewAnyTrace`, `TestSignUpWithPIN`.
+- **Waiting on you:** nothing. Another look by the other model family at
+  these commits before #50 and #51 merge.
+
 ## 2026-12-14: A43, CheckPIN
 
 - **Asked for by:** the same app, which signs an applicant up and enrolls

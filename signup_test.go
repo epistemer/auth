@@ -3,8 +3,13 @@ package auth
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/epistemer/errors"
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/epistemer/auth/internal/secrets"
+	"github.com/epistemer/auth/internal/storepb"
 )
 
 // A42: SignUp finishes a ProveAddress flow by signing in a user who is new
@@ -95,6 +100,7 @@ func TestSignUpRefuses(t *testing.T) {
 	k.newcomer(t, "a8", "+20 100 999 9999")
 	k.addUser(t, "a9", User{ID: "a9", Name: "a9"}, goodPassword, "", applicantPhone)
 	k.addUser(t, "a10", User{ID: "a10", Name: "a10", Disabled: true}, "", "", applicantPhone)
+	k.addUser(t, "a11", User{ID: "a11", Name: "a11", Disabled: true}, "", "", "+20 100 888 8888")
 	f := k.provedPhone(t, applicantPhone)
 	for _, c := range []struct {
 		name string
@@ -107,6 +113,10 @@ func TestSignUpRefuses(t *testing.T) {
 		{"no such user", []FinishOption{SignUp("a99", Bearer()), NewPassword(goodPassword)}, ErrNoUser},
 		{"not new", []FinishOption{SignUp("a9", Bearer()), NewPassword(goodPassword)}, ErrNotNew},
 		{"disabled", []FinishOption{SignUp("a10", Bearer()), NewPassword(goodPassword)}, ErrUserDisabled},
+		// A disabled user at another address: the proof says nothing of
+		// them, so the answer doesn't either (§5.16.25).
+		{"disabled elsewhere", []FinishOption{SignUp("a11", Bearer()), NewPassword(goodPassword)}, ErrBadAddress},
+		{"a weak PIN", []FinishOption{SignUp(applicantID, Bearer()), NewPassword(goodPassword), NewPIN("123456")}, ErrPINWeak},
 	} {
 		if _, err := k.Finish(k.ctx, f.Token, c.opts...); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
@@ -118,6 +128,17 @@ func TestSignUpRefuses(t *testing.T) {
 	}
 	if n := k.kinds("session.created"); n != 0 {
 		t.Errorf("%d sessions", n)
+	}
+	if st, _ := k.PINState(k.ctx, applicantID); st.Set {
+		t.Error("a refused sign-up set a PIN")
+	}
+	// A carrier that is neither a cookie nor a bearer is the code's mistake,
+	// refused before anything is written.
+	if _, err := k.Finish(k.ctx, f.Token, SignUp(applicantID, Carrier{}), NewPassword(goodPassword)); err == nil {
+		t.Error("an empty carrier")
+	}
+	if p, _ := k.passwordHash(applicantID); p != "" {
+		t.Error("a sign-up with an empty carrier set a password")
 	}
 	if res, err := k.Finish(k.ctx, f.Token); err != nil || res.Session != nil || res.Address != applicantPhone {
 		t.Errorf("plain Finish after: %+v %v", res, err)
@@ -153,6 +174,87 @@ func TestSignUpOnlyOnce(t *testing.T) {
 	}
 	if k.kinds("session.created") != 1 {
 		t.Errorf("events %+v", k.events.all)
+	}
+}
+
+// §5.16.26: anything auth holds for a user makes them not new, an expired
+// session, an invitation they haven't used or a Recover flow under way
+// among them; and a user who isn't new costs no password hash.
+func TestSignUpNotNewAnyTrace(t *testing.T) {
+	k := newExtKit(t, nil)
+	trySignUp := func(name string, id UserID, phone string) {
+		t.Helper()
+		f := k.provedPhone(t, phone)
+		n := k.hasher.Count()
+		if _, err := k.Finish(k.ctx, f.Token, SignUp(id, Bearer()), NewPassword(goodPassword)); !errors.Is(err, ErrNotNew) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if d := k.hasher.Count() - n; d != 0 {
+			t.Errorf("%s: %d hashes for a user who isn't new", name, d)
+		}
+		if p, _ := k.passwordHash(id); p != "" {
+			t.Errorf("%s: a password was set", name)
+		}
+	}
+
+	// An invitation sent and not used: Accept would set a password over the
+	// one a sign-up set.
+	k.newcomer(t, applicantID, applicantPhone)
+	if _, err := k.Invite(k.ctx, applicantID); err != nil {
+		t.Fatal(err)
+	}
+	trySignUp("an invitation", applicantID, applicantPhone)
+
+	// A session that expired but wasn't ended.
+	const other = "+20 100 777 7777"
+	k.newcomer(t, "a12", other)
+	now := k.clock.now()
+	err := k.db.Update(func(tx *bolt.Tx) error {
+		_, hash := secrets.NewToken()
+		return putSession(tx, &storepb.Session{
+			Id: secrets.NewID(), UserId: "a12", TokenHash: hash,
+			Carrier: storepb.Carrier_CARRIER_BEARER, Generation: 1,
+			Created: now.Add(-48 * time.Hour).UnixNano(), Seen: now.Add(-48 * time.Hour).UnixNano(),
+			Expires: now.Add(-time.Hour).UnixNano(),
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trySignUp("an expired session", "a12", other)
+}
+
+// A43: SignUp with NewPIN sets the PIN in the same write, however long the
+// code was proved before Finish; no MsgPINChanged goes out.
+func TestSignUpWithPIN(t *testing.T) {
+	k := newExtKit(t, nil)
+	k.newcomer(t, applicantID, applicantPhone)
+	f := k.provedPhone(t, applicantPhone)
+	// The applicant fills in the rest of a long form after the code.
+	k.clock.advance(14 * time.Minute)
+	sent := len(k.out.sent)
+	res, err := k.Finish(k.ctx, f.Token, SignUp(applicantID, Bearer()), NewPassword(goodPassword), NewPIN(testPIN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(k.out.sent) != sent {
+		t.Errorf("sent %+v", k.out.sent[sent:])
+	}
+	st, _ := k.PINState(k.ctx, applicantID)
+	if !st.Set || st.Locked || !st.Changed.Equal(k.clock.now()) {
+		t.Fatalf("PINState %+v", st)
+	}
+	if k.kinds("pin.set") != 1 {
+		t.Errorf("events %+v", k.events.all)
+	}
+	if p, err := k.pinStepUp(t, res.Session, testPIN); err != nil || !p.Ready {
+		t.Fatalf("a step-up with the PIN: %+v %v", p, err)
+	}
+	// Enroll of a PIN on that session now asks for a fresh proof: the
+	// session's proofs keep the time of Prove (§5.16.27).
+	ctx := withSession(k.ctx, res.Session)
+	if e, err := k.Enroll(ctx, res.Session, MethodPIN); err == nil && e.Ready {
+		t.Errorf("Enroll of a PIN 14 minutes after the code needed no step-up: %+v", e)
 	}
 }
 

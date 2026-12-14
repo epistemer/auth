@@ -936,6 +936,9 @@ func (a *Auth) FlowSessions(ctx context.Context, token string) ([]Session, error
 func Replace(id SessionID) FinishOption // SignIn: end this session of the user's to make room
 var ErrSessionLimit // Conflict: the user holds session.max live sessions
 
+// A41. A step-up or confirmation of a verified bearer session that keeps its tokens.
+func KeepTokens() FinishOption // StepUp, Confirm: Result.Access and Result.Refresh stay empty
+
 // A37. Ends the bearer session a refresh token belongs to.
 func (a *Auth) SignOutRefresh(ctx context.Context, refresh string) error
 
@@ -1771,6 +1774,24 @@ proves anything.
     address. It says only that whoever holds the flow read a code sent
     to that address, at that moment.
 
+**Keeping a client's tokens (A41).**
+
+21. `Finish` of a `StepUp` or `Confirm` flow with `KeepTokens()` leaves the
+    session's token, generation and token records as they are, when the
+    session is a bearer session that was verified before the flow
+    started. The proofs are added, the confirmation is made (rule 2) and
+    `Result.Access` and `Result.Refresh` are empty: the client goes on with
+    the tokens it holds, and a `Spend` with them succeeds once.
+22. On a cookie session, or a bearer session the step-up itself verifies,
+    `KeepTokens()` changes nothing: the generation goes up and the tokens
+    are new, as §5.1.12 says. A session is never verified by a step-up
+    without new tokens.
+23. The tokens a client keeps carry the freshness of the step-up's proofs
+    (§5.1.9). A thief who holds them gains it too, which a new token would
+    have denied them. An app asks for `KeepTokens()` only where its client
+    can't take new tokens mid-call, and keeps §5.1.9's actions behind a
+    proof of their own.
+
 ### 5.17 Second approval (A39)
 
 1. `Propose` stores the action, its subject, its data, who proposed and
@@ -2275,3 +2296,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A38 | 2026-12-11 | §4.14, §5.16.17–20 | neozp D18: `ProveAddress` proves control of an address that no user need hold: `PurposeAddress`, `MsgAddressCode`, `Result.Address`, `Result.Channel` and `ErrBadAddress`. Its sends are also capped per client address. The four new settings are optional getters, so `auth.Config` is unchanged |
 | A39 | 2026-12-11 | §4.15, §5.17 | neozp#24: a nested module `auth/approval`, a second person's approval of an action, in the app's PostgreSQL transaction: `Propose`, `Approve` (never by the proposer), `Reject` (the proposer's own is a withdrawal), `Waiting`, `Open`, a `Recorder` for the app's audit trail, and `Schema` for the app's migration ([ADR 0013](adr/0013-second-approval.md)). Additive, so this package's call under neozp D19 |
 | A40 | 2026-12-11 | §4.7, §4.16, §5.10.11–14, §8 | A nested module `auth/accesspg`: `auth/access` with its groups, grants and memberships in the app's PostgreSQL, every method on the `Querier` it is given, so a change of power commits with the app's data ([ADR 0014](adr/0014-access-in-postgresql.md), neozp#30). The core gains `(*Perm).Level()` and `access.Lookup(key)`, which a second store needs. Additive, under neozp D19 |
+| A41 | 2026-12-14 | §4.14, §5.16.21–23 | `KeepTokens()`, a `FinishOption`: a step-up or confirmation of a bearer session verified before it keeps its tokens, so a mobile client with a fixed API isn't signed out by confirming a payment. Its tokens gain the step-up's freshness (rule 23, the trade-off). Additive, under neozp D19 |

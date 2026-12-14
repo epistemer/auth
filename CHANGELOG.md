@@ -4,6 +4,16 @@ All notable changes to this module and its nested modules (`authschema`, `approv
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `KeepTokens()` (A41), a `FinishOption`: the `Finish` of a `StepUp` or
+  `Confirm` of a bearer session that was verified before it keeps the
+  session's tokens and generation, and returns no new ones. A mobile
+  client whose API can't take new tokens mid-call isn't signed out by
+  confirming an action. Cookie sessions, and a bearer session the step-up
+  verifies, still get new tokens (interface §5.16.21–23).
+
 ## [approval/v0.1.0] - 2026-12-11
 
 Only the nested module `approval` is tagged; the root is v0.7.0.

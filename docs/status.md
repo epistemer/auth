@@ -3,6 +3,30 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14: A41, a confirmation that keeps a client's tokens
+
+- **Asked by you:** a payments app's mobile API is locked, and its client
+  can't take new tokens in the answer to a confirmation, a PIN change or a
+  password change. Every step-up rotated a bearer session's tokens, so the
+  app would be signed out by confirming a payment. You picked changing
+  auth over changing the API.
+- **Landed** (interface §5.16.21–23, amendment A41): `KeepTokens()`, a
+  `FinishOption` for `StepUp` and `Confirm`. On a bearer session that was
+  verified before the flow, `Finish` adds the proofs and the confirmation
+  and leaves the token, generation and token records alone; `Result`
+  carries no tokens. On a cookie session, or a bearer session the step-up
+  verifies, it changes nothing.
+- **Decided for you** (additive, under neozp D19): an opt-in per `Finish`,
+  not a setting, so only the call that needs it pays for it; verification
+  never happens without new tokens. The cost, written in rule 23: the kept
+  tokens gain the step-up's §5.1.9 freshness, so a stolen token gains it
+  too.
+- **Tests:** `TestBearerStepUpKeepsTokens`, which fails without the change:
+  an unverified session still rotates; a verified one keeps working
+  tokens, gets an empty `Result`, and spends its confirmation once.
+- **Waiting on you:** the review by the other model family before it
+  merges (a §5 rule), then the `v0.8.0` tag.
+
 ## 2026-12-11: A39 reviewed; `approval/v0.1.0`
 
 - **Asked by you:** the second-model review `auth/approval` owed, on one of

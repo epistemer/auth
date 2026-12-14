@@ -3,6 +3,12 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14: v0.8.0 tagged
+
+- **Released** `v0.8.0` on `fa7a92d` (A41, A42, A43), and dated its entry
+  in the changelog. #52's notes merged after the tag.
+- **Waiting on you:** nothing.
+
 ## 2026-12-14: A41 and A42 merged; notes from the second review
 
 - **Merged** #50 (A41) and #51 (A42, A43) after a second review by the

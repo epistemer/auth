@@ -1,0 +1,192 @@
+package auth
+
+import (
+	"cmp"
+	"context"
+	"github.com/epistemer/errors"
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/epistemer/auth/internal/secrets"
+	"github.com/epistemer/auth/internal/store"
+	"github.com/epistemer/auth/internal/storepb"
+)
+
+// Signing a new user up from a proved address (interface §4.14,
+// §5.16.24–30, A42).
+
+type signUp struct {
+	id      UserID
+	carrier Carrier
+}
+
+// SignUp finishes a ProveAddress flow by signing in id, a user the
+// Directory knows and auth has nothing for yet, whose own address on the
+// flow's channel is the one the flow proved. With NewPassword, which it
+// needs, the same Finish sets the user's first password and makes a
+// verified session on carrier c: the account's first sign-in, on the
+// device that proved the address. RememberDevice and Remember apply as in
+// a SignIn.
+//
+// The proof is a code read at that address, and nothing more: an app
+// passes SignUp only for a user it made for that address, or one waiting
+// for a first sign-in it was told to expect.
+func SignUp(id UserID, c Carrier) FinishOption {
+	return func(o *finishOptions) { o.signUp = &signUp{id: id, carrier: c} }
+}
+
+var errNotNew = errors.New("auth: the user already has credentials, devices or sessions")
+
+// finishSignUp ends a ProveAddress flow with SignUp (§5.16.24–30).
+func (a *Auth) finishSignUp(ctx context.Context, hash []byte, rec *storepb.Flow, o finishOptions) (Result, error) {
+	v, err := a.view(ctx, rec, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	if !v.ready {
+		return Result{}, ErrNotReady
+	}
+	if o.newPassword == nil {
+		return Result{}, ErrPasswordRequired
+	}
+	id := o.signUp.id
+	if err := validID(id); err != nil {
+		return Result{}, err
+	}
+	u, err := a.user(ctx, id)
+	if err != nil {
+		return Result{}, err
+	}
+	if u.Disabled {
+		a.record(ctx, Event{Kind: "session.refused", User: u.ID, Reason: "disabled"})
+		return Result{}, ErrUserDisabled
+	}
+	// The user's own address on the channel, as the Directory gives it
+	// now, folds to the one the flow proved (§5.16.25).
+	ch := Channel(rec.AddressChannel)
+	own, err := a.address(ctx, u.ID, ch)
+	if err != nil {
+		return Result{}, err
+	}
+	if own == "" || normalizeAddr(own) != normalizeAddr(rec.Address) {
+		a.record(ctx, Event{Kind: "session.refused", User: u.ID, Reason: "address"})
+		return Result{}, ErrBadAddress
+	}
+	hints, err := a.userHints(ctx, u)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := a.CheckPassword(ctx, *o.newPassword, hints...); err != nil {
+		return Result{}, err
+	}
+	phc, err := a.hasher.Hash(ctx, *o.newPassword)
+	if err != nil {
+		return Result{}, err
+	}
+	claims, err := a.claims(ctx, u)
+	if err != nil {
+		return Result{}, err
+	}
+	now := a.now()
+	token, tokenHash := secrets.NewToken()
+	sess := &storepb.Session{
+		Id: secrets.NewID(), UserId: string(u.ID), TokenHash: tokenHash, Carrier: o.signUp.carrier.c,
+		Verified: true, Generation: 1, Remembered: o.remember,
+		Created: now.UnixNano(), Seen: now.UnixNano(), Expires: now.Add(a.cfg.AuthSessionLifetime()).UnixNano(),
+		Client: clientRecord(clientFrom(ctx)), Claims: claims,
+	}
+	var ended *Session
+	var device, refresh, access string
+	var deviceExpires int64
+	err = a.db.Update(func(tx *bolt.Tx) error {
+		// Judged under the write lock: of two sign-ups of one user, or a
+		// sign-up and a SetPassword, only the first finds the user new.
+		if err := a.isNew(tx, u.ID); err != nil {
+			return err
+		}
+		proofs, err := a.spend(tx, hash)
+		if err != nil {
+			return err
+		}
+		sess.Factors = proofs
+		if _, _, err := a.storePasswordTx(tx, u.ID, phc, "", ""); err != nil {
+			return err
+		}
+		device, deviceExpires = "", 0
+		if o.device != nil {
+			t, nd, err := a.registerDevice(tx, u.ID, *o.device)
+			if err != nil {
+				return err
+			}
+			device, sess.DeviceId, deviceExpires = t, nd.Id, nd.Expires
+		}
+		if sess.Carrier == storepb.Carrier_CARRIER_BEARER {
+			if refresh, err = a.issueRefresh(tx, sess); err != nil {
+				return err
+			}
+			if access, err = a.issueAccess(sess); err != nil {
+				return err
+			}
+		}
+		// As a sign-in, it never continues the session the request
+		// carries (§5.6.3).
+		ended = nil
+		if cur, ok := carried(ctx); ok {
+			ok, err := a.endSession(tx, string(cur.ID))
+			if err != nil {
+				return err
+			}
+			if ok {
+				ended = cur
+			}
+		}
+		return putSession(tx, sess)
+	})
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return Result{}, ErrFlowExpired
+	case errors.Is(err, errNotNew):
+		// Nothing was written: the flow can still end without SignUp.
+		a.record(ctx, Event{Kind: "session.refused", User: u.ID, Reason: "not_new"})
+		return Result{}, ErrNotNew
+	case err != nil:
+		return Result{}, err
+	}
+	a.record(ctx, Event{Kind: "address.proved", User: u.ID, Method: addressMethod(ch)})
+	a.record(ctx, Event{Kind: "password.set", User: u.ID})
+	if ended != nil {
+		a.record(ctx, Event{Kind: "session.ended", User: ended.User, Session: ended.ID, Reason: "signed_in_again"})
+	}
+	a.record(ctx, Event{Kind: "session.created", User: u.ID, Session: SessionID(sess.Id), Reason: "signed_up"})
+	if device != "" {
+		// The account's first device: no MsgNewDevice, which would reach
+		// the address that just proved itself on it (§5.16.27).
+		a.record(ctx, Event{Kind: "device.added", User: u.ID, Session: SessionID(sess.Id)})
+	}
+	r := a.result(sess, token)
+	r.withDevice(device, deviceExpires)
+	r.withBearer(access, refresh)
+	r.Address, r.Channel = rec.Address, ch
+	return r, nil
+}
+
+// isNew is errNotNew when auth holds a credential of any method, a device
+// or a live session for the user (§5.16.26).
+func (a *Auth) isNew(tx *bolt.Tx, id UserID) error {
+	found := false
+	err := store.Scan(tx, store.Credentials, store.Prefix([]byte(id)), func(_, _ []byte) error {
+		found = true
+		return nil
+	})
+	if err != nil || found {
+		return cmp.Or(err, errNotNew)
+	}
+	ds, err := userDevices(tx, id)
+	if err != nil || len(ds) > 0 {
+		return cmp.Or(err, errNotNew)
+	}
+	n, err := a.liveCountTx(tx, id)
+	if err != nil || n > 0 {
+		return cmp.Or(err, errNotNew)
+	}
+	return nil
+}

@@ -950,6 +950,13 @@ const MsgAddressCode MessageKind // its code; Message.User is ""
 //	Address string  // the address as ProveAddress was given it
 //	Channel Channel
 var ErrBadAddress // Invalid: empty, too long, or not of the channel's kind
+
+// A42. Signs up a user new to auth from a ProveAddress flow that proved
+// the user's own address: the first password and a verified session in one
+// Finish. It needs NewPassword; RememberDevice and Remember apply.
+func SignUp(id UserID, c Carrier) FinishOption // ProveAddress; any other flow ignores it
+var ErrNotNew // Conflict: auth already holds a credential, a device or a live session for the user
+// ErrBadAddress also refuses a SignUp whose user's address on the channel isn't the proved one.
 ```
 
 **Settings.** Four keys join §4.8. `auth.Config` doesn't change: each is
@@ -1792,6 +1799,45 @@ proves anything.
     can't take new tokens mid-call, and keeps §5.1.9's actions behind a
     proof of their own.
 
+**Signing up from a proved address (A42).**
+
+24. `Finish` of a ready `ProveAddress` flow with `SignUp(id, c)` and
+    `NewPassword(pw)` sets `id`'s first password and makes a session for
+    `id` on carrier `c`, in one transaction that also spends the flow.
+    `Result` carries the session, its tokens or cookie, the device token
+    when `RememberDevice` was given, and the address and channel as rule
+    20 says. Without `NewPassword` it is `ErrPasswordRequired`; the
+    password is checked as `SetPassword` checks it.
+25. The `Directory` must know `id` (`ErrNoUser`) and not have it disabled
+    (`ErrUserDisabled`), and its `Address` for `id` on the flow's channel,
+    read at `Finish`, must fold (§5.3) to the address the flow proved.
+    Otherwise it is `ErrBadAddress`, recorded as `session.refused` with
+    reason `address`.
+26. The user must be new to auth: no credential of any method (a
+    password, a PIN, a factor, recovery codes, a module's), no registered
+    device and no live session. This is judged under the write lock, so of
+    two sign-ups of one user, or a sign-up and a `SetPassword`, only the
+    first succeeds. Otherwise it is `ErrNotNew`, recorded with reason
+    `not_new`.
+27. The session is verified. The address is the only proof a new user has,
+    and the same `Finish` sets the only other method it will have; §5.7.1
+    can't apply to a user with nothing. `RememberDevice` registers the
+    device, the account's first, and sends no `MsgNewDevice`: it would
+    reach the address that just proved itself on that device. The first
+    password sends no `MsgPasswordChanged`, as with `SetPassword`.
+28. A refused `Finish` writes nothing: the flow keeps its proof and can
+    still end without `SignUp`, as rule 20 says. Any flow but
+    `ProveAddress` ignores `SignUp`.
+29. Events: `address.proved` and `password.set` with the user,
+    `session.created` with reason `signed_up`, and `device.added` when a
+    device was registered. A session the request carried ends, as a
+    sign-in ends it (§5.6.3).
+30. The trade-off: whoever reads a code sent to a new user's address
+    becomes that user. An app passes `SignUp` only for a user it made for
+    that very address in the same request, or one it registered on
+    someone's word and that waits for its first sign-in at that address.
+    For anyone else it signs in with `SignIn`.
+
 ### 5.17 Second approval (A39)
 
 1. `Propose` stores the action, its subject, its data, who proposed and
@@ -2296,4 +2342,5 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A38 | 2026-12-11 | §4.14, §5.16.17–20 | neozp D18: `ProveAddress` proves control of an address that no user need hold: `PurposeAddress`, `MsgAddressCode`, `Result.Address`, `Result.Channel` and `ErrBadAddress`. Its sends are also capped per client address. The four new settings are optional getters, so `auth.Config` is unchanged |
 | A39 | 2026-12-11 | §4.15, §5.17 | neozp#24: a nested module `auth/approval`, a second person's approval of an action, in the app's PostgreSQL transaction: `Propose`, `Approve` (never by the proposer), `Reject` (the proposer's own is a withdrawal), `Waiting`, `Open`, a `Recorder` for the app's audit trail, and `Schema` for the app's migration ([ADR 0013](adr/0013-second-approval.md)). Additive, so this package's call under neozp D19 |
 | A40 | 2026-12-11 | §4.7, §4.16, §5.10.11–14, §8 | A nested module `auth/accesspg`: `auth/access` with its groups, grants and memberships in the app's PostgreSQL, every method on the `Querier` it is given, so a change of power commits with the app's data ([ADR 0014](adr/0014-access-in-postgresql.md), neozp#30). The core gains `(*Perm).Level()` and `access.Lookup(key)`, which a second store needs. Additive, under neozp D19 |
+| A42 | 2026-12-14 | §4.14, §5.16.24–30 | `SignUp(id, c)`, a `FinishOption` for a `ProveAddress` flow: a user the app's `Directory` knows, new to auth, whose own address the flow proved, gets a first password and a verified session in one `Finish`. Adds `ErrNotNew`. For a mobile app whose applicant proves a phone, applies and is signed in to follow the application, and a member registered by another who confirms the phone on first use. Rule 30 is the trade-off. Additive, under neozp D19 |
 | A41 | 2026-12-14 | §4.14, §5.16.21–23 | `KeepTokens()`, a `FinishOption`: a step-up or confirmation of a bearer session verified before it keeps its tokens, so a mobile client with a fixed API isn't signed out by confirming a payment. Its tokens gain the step-up's freshness (rule 23, the trade-off). Additive, under neozp D19 |

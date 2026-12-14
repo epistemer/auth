@@ -13,6 +13,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   client whose API can't take new tokens mid-call isn't signed out by
   confirming an action. Cookie sessions, and a bearer session the step-up
   verifies, still get new tokens (interface §5.16.21–23).
+- `SignUp(id, c)` (A42), a `FinishOption` for a `ProveAddress` flow: a user
+  the `Directory` knows, with nothing in auth yet, whose own address the
+  flow proved, gets a first password (`NewPassword`) and a verified
+  session in one `Finish`, with `RememberDevice` if asked. `ErrNotNew`
+  refuses a user auth already holds anything for; `ErrBadAddress` one
+  whose address isn't the proved one (interface §5.16.24–30).
 
 ## [approval/v0.1.0] - 2026-12-11
 

@@ -3,6 +3,31 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14: A42, signing up from a proved address
+
+- **Asked for by:** a payments app whose applicant proves a phone with a
+  code, applies, and must be signed in to follow the application, and
+  whose member registered by another confirms the phone on first use. A
+  `ProveAddress` proof made no session, and a `SignIn` afterwards would
+  have sent a second code to the same phone.
+- **Landed** (interface §5.16.24–30, amendment A42): `SignUp(id, c)`, a
+  `FinishOption` for `ProveAddress`, and `ErrNotNew`. The `Finish` checks
+  that the `Directory`'s address for the user is the proved one and that
+  auth holds nothing for the user, then sets the first password and makes
+  a verified session in one transaction.
+- **Decided for you** (additive, under neozp D19): an option on the
+  existing flow rather than a new purpose, so the code and its throttles
+  are `ProveAddress`'s own; the session is verified, since a new user has
+  no second method to prove (rule 27); "new" means no credential, device
+  or live session, judged under the write lock. The cost, rule 30: a code
+  read at the address makes its reader the user, so the app passes
+  `SignUp` only for a user it made for that address.
+- **Tests:** `TestSignUp`, `TestSignUpCookie`, `TestSignUpRefuses`,
+  `TestSignUpOnlyOnce` and `TestSignUpConcurrent`; none compiles without
+  the change.
+- **Waiting on you:** the review by the other model family before it
+  merges (a §5 rule), then a tag after `v0.8.0`.
+
 ## 2026-12-14: A41, a confirmation that keeps a client's tokens
 
 - **Asked by you:** a payments app's mobile API is locked, and its client

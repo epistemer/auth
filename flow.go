@@ -148,6 +148,7 @@ type finishOptions struct {
 	label       *string
 	replace     *SessionID
 	keepTokens  bool
+	signUp      *signUp
 }
 
 // KeepTokens finishes a StepUp, or a Confirm, of a bearer session that was
@@ -919,6 +920,10 @@ func (a *Auth) Finish(ctx context.Context, token string, opts ...FinishOption) (
 	case PurposeEnroll:
 		res, err = a.finishEnroll(ctx, hash, rec, o)
 	case PurposeAddress:
+		if o.signUp != nil {
+			res, err = a.finishSignUp(ctx, hash, rec, o)
+			break
+		}
 		res, err = a.finishAddress(ctx, hash, rec)
 	default:
 		return Result{}, fmt.Errorf("auth: a flow with purpose %d", rec.Purpose)

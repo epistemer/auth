@@ -1778,10 +1778,12 @@ proves anything.
 
 21. `Finish` of a `StepUp` or `Confirm` flow with `KeepTokens()` leaves the
     session's token, generation and token records as they are, when the
-    session is a bearer session that was verified before the flow
-    started. The proofs are added, the confirmation is made (rule 2) and
-    `Result.Access` and `Result.Refresh` are empty: the client goes on with
-    the tokens it holds, and a `Spend` with them succeeds once.
+    session is a bearer session that is verified when `Finish` runs, even
+    if another step-up verified it after this flow started (that step-up
+    gave it new tokens already). The proofs are added, the confirmation
+    is made (rule 2) and `Result.Access` and `Result.Refresh` are empty:
+    the client goes on with the tokens it holds, and a `Spend` with them
+    succeeds once.
 22. On a cookie session, or a bearer session the step-up itself verifies,
     `KeepTokens()` changes nothing: the generation goes up and the tokens
     are new, as §5.1.12 says. A session is never verified by a step-up
@@ -1790,7 +1792,10 @@ proves anything.
     (§5.1.9). A thief who holds them gains it too, which a new token would
     have denied them. An app asks for `KeepTokens()` only where its client
     can't take new tokens mid-call, and keeps §5.1.9's actions behind a
-    proof of their own.
+    proof of their own. A change of password or PIN meant to lock out
+    someone who may hold this session's tokens must not use `KeepTokens()`:
+    with it, a copied refresh token goes on working after the change, until
+    either copy is refreshed and reuse ends the session (§5.6.8).
 
 ### 5.17 Second approval (A39)
 

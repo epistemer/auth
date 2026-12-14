@@ -151,8 +151,8 @@ type finishOptions struct {
 	signUp      *signUp
 }
 
-// KeepTokens finishes a StepUp, or a Confirm, of a bearer session that was
-// verified before it without new tokens: the session keeps its generation,
+// KeepTokens finishes a StepUp, or a Confirm, of a bearer session that is
+// verified when Finish runs without new tokens: the session keeps its generation,
 // so the access and refresh tokens it holds stay valid, and Result.Access
 // and Result.Refresh are empty. It suits a client that sends requests side
 // by side and confirms an action mid-way, where new tokens would turn away

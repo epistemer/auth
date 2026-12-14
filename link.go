@@ -156,8 +156,8 @@ func (a *Auth) Link(ctx context.Context, token string, id UserID) (Flow, error) 
 }
 
 // newToAuthTx reports whether auth holds nothing for a user: no password
-// or other credential (recovery codes included), no device, no session of
-// any age, and no link or flow of a recovery or an invitation under way.
+// or other credential (recovery codes included), no device, no session it
+// hasn't ended (an expired one included), and no link or flow of a recovery or an invitation under way.
 func (a *Auth) newToAuthTx(tx *bolt.Tx, id UserID) (bool, error) {
 	holds := func(bucket []byte) (bool, error) {
 		found := false

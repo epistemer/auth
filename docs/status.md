@@ -3,6 +3,23 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14: A41 and A42 merged; notes from the second review
+
+- **Merged** #50 (A41) and #51 (A42, A43) after a second review by the
+  other model family found nothing blocking. Next: the `v0.8.0` tag on
+  the merge of #51.
+- **Wrote down** the review's notes, with no change to behaviour:
+  - Rule 23 now says a password or PIN change that only keeps a working
+    client signed in may keep its tokens; one meant to lock someone out
+    must not. A copied access token works until it expires.
+  - Rule 21 now says new claims and a device the step-up trusts apply to
+    the kept tokens, and that of two confirmations finished side by side
+    only the later can be spent (`TestKeepTokensLaterConfirmationReplaces`).
+  - `Link`'s rule and `newToAuthTx`'s comment said an ended session makes
+    a user not new; an ended session leaves the index they read, so only
+    a session not ended (an expired one too) counts, as rule 26 says.
+- **Waiting on you:** nothing.
+
 ## 2026-12-14: A42 and A43 after review; A41's rules 21 and 23
 
 - **Reviewed** by Gemini on PRs #50 and #51, eight findings, all taken.

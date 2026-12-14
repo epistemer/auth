@@ -122,6 +122,13 @@ func normalizePIN(pin string) (string, bool) {
 	return b.String(), b.Len() > 0
 }
 
+// CheckPIN judges a new PIN as Finish with NewPIN will (§5.16.6, A43), so
+// an app can refuse one before it commits what the PIN goes with.
+func (a *Auth) CheckPIN(pin string) error {
+	_, err := a.checkPIN(pin)
+	return err
+}
+
 // checkPIN judges a new PIN (§5.16.6): pin.length digits, not one digit
 // repeated, not a run up or down by one.
 func (a *Auth) checkPIN(pin string) (string, error) {

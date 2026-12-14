@@ -3,6 +3,67 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14: A42 and A43 after review; A41's rules 21 and 23
+
+- **Reviewed** by Gemini on PRs #50 and #51, eight findings, all taken.
+  A41 (rules 21 and 23) is in its own entry below.
+- **Fixed in `SignUp`** (interface §5.16.24–27, amendment A42), each with
+  a test that fails without it:
+  - A carrier other than `Cookie()` or `Bearer()` was accepted; it is now
+    refused before anything is read or written.
+  - A disabled user was reported before the address was checked, so a
+    proof of one address told whether a user at another was disabled. The
+    address comes first now.
+  - "New to auth" ignored expired sessions, an unused invitation (which
+    `Accept` could later use to set a password over the sign-up's) and a
+    `Recover` flow under way. It is now the test `Link` already uses.
+  - The password was hashed before newness was known. A read-only check
+    comes first, and the write lock judges it again.
+  - The session's proofs are dated when the code was proved, so an
+    `Enroll` of the PIN after a long application form could need a
+    step-up the client has no screen for. `SignUp` now takes `NewPIN`
+    and sets the PIN in the same write (`pin.set`, no `MsgPINChanged`);
+    rule 27 says why.
+- **Tests:** `TestSignUpRefuses` (two new cases and the empty carrier),
+  `TestSignUpNotNewAnyTrace`, `TestSignUpWithPIN`.
+- **Waiting on you:** nothing. Another look by the other model family at
+  these commits before #50 and #51 merge.
+
+## 2026-12-14: A43, CheckPIN
+
+- **Asked for by:** the same app, which signs an applicant up and enrolls
+  the PIN after it commits the application. A weak PIN found then would
+  leave an application whose PIN the applicant thought was set.
+- **Landed** (interface §4.14, amendment A43): `CheckPIN`, the judge
+  `setPIN` uses, exported. It reads no user and changes nothing.
+- **Decided for you** (additive, under neozp D19): no new rule; §5.16.6 is
+  unchanged.
+
+## 2026-12-14: A42, signing up from a proved address
+
+- **Asked for by:** a payments app whose applicant proves a phone with a
+  code, applies, and must be signed in to follow the application, and
+  whose member registered by another confirms the phone on first use. A
+  `ProveAddress` proof made no session, and a `SignIn` afterwards would
+  have sent a second code to the same phone.
+- **Landed** (interface §5.16.24–30, amendment A42): `SignUp(id, c)`, a
+  `FinishOption` for `ProveAddress`, and `ErrNotNew`. The `Finish` checks
+  that the `Directory`'s address for the user is the proved one and that
+  auth holds nothing for the user, then sets the first password and makes
+  a verified session in one transaction.
+- **Decided for you** (additive, under neozp D19): an option on the
+  existing flow rather than a new purpose, so the code and its throttles
+  are `ProveAddress`'s own; the session is verified, since a new user has
+  no second method to prove (rule 27); "new" means no credential, device
+  or live session, judged under the write lock. The cost, rule 30: a code
+  read at the address makes its reader the user, so the app passes
+  `SignUp` only for a user it made for that address.
+- **Tests:** `TestSignUp`, `TestSignUpCookie`, `TestSignUpRefuses`,
+  `TestSignUpOnlyOnce` and `TestSignUpConcurrent`; none compiles without
+  the change.
+- **Waiting on you:** the review by the other model family before it
+  merges (a §5 rule), then a tag after `v0.8.0`.
+
 ## 2026-12-14: A41, a confirmation that keeps a client's tokens
 
 - **Asked by you:** a payments app's mobile API is locked, and its client

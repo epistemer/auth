@@ -31,5 +31,6 @@ var (
 	ErrPINWeak      = errors.Key1[int]("errors.auth.pin_weak", "the PIN must be %d digits, not one digit repeated or a run", errors.Invalid)
 	ErrPINLocked    = errors.Key("errors.auth.pin_locked", "the PIN is locked; set a new one", errors.Forbidden)
 	ErrSessionLimit = errors.Key("errors.auth.session_limit", "you are signed in on too many devices; end one to go on", errors.Conflict)
+	ErrNotNew       = errors.Key("errors.auth.not_new", "this account is already set up; sign in instead", errors.Conflict)
 	ErrBadAddress   = errors.Key("errors.auth.bad_address", "that address can't be used", errors.Invalid)
 )

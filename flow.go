@@ -141,14 +141,15 @@ func RecoveryCode(code string) Proof { return secret{MethodRecoveryCode, code} }
 type FinishOption func(*finishOptions)
 
 type finishOptions struct {
-	newPassword *string
-	newPIN      *string
-	remember    bool
-	device      *string
-	label       *string
-	replace     *SessionID
-	keepTokens  bool
-	signUp      *signUp
+	newPassword    *string
+	newPIN         *string
+	remember       bool
+	device         *string
+	label          *string
+	replace        *SessionID
+	forgetReplaced bool
+	keepTokens     bool
+	signUp         *signUp
 }
 
 // KeepTokens finishes a StepUp, or a Confirm, of a bearer session that is
@@ -174,6 +175,12 @@ func FactorLabel(label string) FinishOption { return func(o *finishOptions) { o.
 // room under session.max: one of those FlowSessions listed. An ID that
 // isn't a live session of the flow's user does nothing (§5.16.14).
 func Replace(id SessionID) FinishOption { return func(o *finishOptions) { o.replace = &id } }
+
+// ForgetReplaced forgets the replaced session's registered device in the
+// same SignIn Finish transaction as Replace, unless it is the device the
+// new session uses. Without Replace, or when Replace does nothing, it does
+// nothing (§5.16.14a).
+func ForgetReplaced() FinishOption { return func(o *finishOptions) { o.forgetReplaced = true } }
 
 // Remember gives a SignIn's session the longer idle lifetime.
 func Remember() FinishOption { return func(o *finishOptions) { o.remember = true } }
@@ -968,11 +975,15 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 	}
 	var ended *Session
 	var replaced SessionID
+	var forgotDevice bool
 	var device, refresh, access string
 	var deviceExpires int64
 	var added bool
 	var deviceLabel string
 	err = a.db.Update(func(tx *bolt.Tx) error {
+		ended, replaced, forgotDevice = nil, "", false
+		device, refresh, access, deviceExpires, added, deviceLabel = "", "", "", 0, false, ""
+		sess.DeviceId, sess.Verified = "", v.verified
 		// The flow is spent here, in the transaction that makes the
 		// session: of two concurrent Finishes only one finds it.
 		proofs, err := a.spend(tx, hash)
@@ -980,7 +991,6 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 			return err
 		}
 		sess.Factors = proofs
-		device, deviceExpires, added, deviceLabel = "", 0, false, ""
 		// The device the flow used, if it still is one: its token is
 		// replaced now, and only now (§5.7.5). A session verified by it
 		// needs it still registered.
@@ -1046,8 +1056,7 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 		}
 		// The cap on live sessions, judged here so two sign-ins can't both
 		// take the last place; Replace makes room first (§5.16.12,
-		// §5.16.14).
-		replaced = ""
+		// §5.16.14, §5.16.14a).
 		if o.replace != nil {
 			var r storepb.Session
 			err := store.Get(tx, store.Sessions, []byte(*o.replace), &r)
@@ -1057,6 +1066,19 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 					return err
 				}
 				replaced = SessionID(r.Id)
+				if o.forgetReplaced && r.DeviceId != "" && r.DeviceId != sess.DeviceId {
+					var rd storepb.Device
+					err := store.Get(tx, store.Devices, []byte(r.DeviceId), &rd)
+					switch {
+					case err == nil && rd.UserId == string(u.ID):
+						if err := deleteDevice(tx, &rd); err != nil {
+							return err
+						}
+						forgotDevice = true
+					case err != nil && !errors.Is(err, store.ErrNotFound):
+						return err
+					}
+				}
 			case err != nil && !errors.Is(err, store.ErrNotFound):
 				return err
 			}
@@ -1089,6 +1111,9 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 	}
 	if replaced != "" {
 		a.record(ctx, Event{Kind: "session.ended", User: u.ID, Session: replaced, Reason: "replaced"})
+	}
+	if forgotDevice {
+		a.record(ctx, Event{Kind: "device.removed", User: u.ID, Session: replaced, Reason: "replaced"})
 	}
 	a.record(ctx, Event{Kind: "session.created", User: u.ID, Session: SessionID(sess.Id), Reason: verifiedWord(sess.Verified)})
 	if added {

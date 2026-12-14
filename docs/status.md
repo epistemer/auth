@@ -3,6 +3,28 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14: A44, ForgetReplaced
+
+- **Asked for by:** an app at `session.max` that signs in with
+  `Replace(sessionID)` and then calls `ForgetDevice` for the replaced
+  session's device after `Finish`. A failure on that second write left
+  the replaced device trusted.
+- **Landed** (interface §4.14, §5.16.14a, amendment A44):
+  `ForgetReplaced()`, a `FinishOption` for a `SignIn` with `Replace(id)`.
+  When `Replace` ends a live session of the flow's user that has a
+  device other than the new session's (`sess.DeviceId`), `Finish`
+  deletes that device in the same bbolt `Update` transaction and records
+  `device.removed` with reason `replaced` after the commit. A refused or
+  failed `Finish` writes nothing; without `Replace`, or when `Replace`
+  does nothing, it does nothing.
+- **Tests:** `TestForgetReplaced` in `a34_test.go`, covering forgotten
+  device rejection on a new sign-in, no change without `ForgetReplaced`,
+  rollback on `ErrSessionLimit` and failed `Finish`, keeping the device
+  when it is the new session's own device (used or remembered again),
+  and no-op without `Replace` or on unknown, other-user, ended, or
+  deviceless sessions.
+- **Waiting on you:** review by the other model family before merge.
+
 ## 2026-12-14: v0.8.0 tagged
 
 - **Released** `v0.8.0` on `fa7a92d` (A41, A42, A43), and dated its entry

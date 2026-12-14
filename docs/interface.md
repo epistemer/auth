@@ -935,6 +935,7 @@ var ErrPINLocked   // Forbidden: the PIN is locked; enroll a new one
 //	NewDevice bool // a SignIn holding a first proof, from no device auth registered for the user
 func (a *Auth) FlowSessions(ctx context.Context, token string) ([]Session, error)
 func Replace(id SessionID) FinishOption // SignIn: end this session of the user's to make room
+func ForgetReplaced() FinishOption      // A44: SignIn with Replace: forget the replaced session's device too, unless the new session uses it
 var ErrSessionLimit // Conflict: the user holds session.max live sessions
 
 // A41. A step-up or confirmation of a verified bearer session that keeps its tokens.
@@ -1746,6 +1747,12 @@ proves anything.
 14. `Replace(id)` ends that session in the `Finish`'s transaction, before
     the cap is judged, when it is a live session of the flow's user, and
     does nothing otherwise. The event's reason is `replaced`.
+14a. *(A44)* `ForgetReplaced()`, in a `SignIn`'s `Finish` with `Replace(id)`,
+    forgets the replaced session's registered device in the same
+    transaction when `Replace` ends that session and it has a device
+    other than the new session's, recording `device.removed` with reason
+    `replaced`. A refused or failed `Finish` writes nothing; without
+    `Replace`, or when `Replace` does nothing, it does nothing.
 15. `Flow.NewDevice` is true for a `SignIn` that holds a first proof and
     whose request presented no device auth registered for that user and
     still holds. Before the first proof it is false for every login,
@@ -2370,3 +2377,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A42 | 2026-12-14 | §4.14, §5.16.24–30 | `SignUp(id, c)`, a `FinishOption` for a `ProveAddress` flow: a user the app's `Directory` knows, new to auth, whose own address the flow proved, gets a first password and a verified session in one `Finish`. Adds `ErrNotNew`. For a mobile app whose applicant proves a phone, applies and is signed in to follow the application, and a member registered by another who confirms the phone on first use. Rule 30 is the trade-off. After the PR's review: rule 25 checks the address before the disabled flag; rule 26 uses `Link`'s test of a user new to auth (expired sessions, invitations and `Recover` or `Accept` flows count) and reads it before hashing; rule 24 refuses a carrier other than a cookie or a bearer and takes `NewPIN`, which sets the PIN in the same write (rule 27 says why). Additive, under neozp D19 |
 | A43 | 2026-12-14 | §4.14 | `CheckPIN(pin)` judges a new PIN as `NewPIN`'s `Finish` does, so an app can refuse a weak PIN before it commits what the PIN goes with (an application that signs its applicant up, then enrolls the PIN). It reads no user and changes nothing. Additive, under neozp D19 |
 | A41 | 2026-12-14 | §4.14, §5.16.21–23 | `KeepTokens()`, a `FinishOption`: a step-up or confirmation of a bearer session verified before it keeps its tokens, so a mobile client with a fixed API isn't signed out by confirming a payment. Its tokens gain the step-up's freshness (rule 23, the trade-off). Additive, under neozp D19 |
+| A44 | 2026-12-14 | §4.14, §5.16.14a | `ForgetReplaced()`, a `FinishOption` for a `SignIn` with `Replace(id)`: forgets the replaced session's registered device in the same transaction when `Replace` ends that session, unless the new session uses it, and records `device.removed` with reason `replaced`. Keeps a failed `ForgetDevice` after `Finish` from leaving the replaced device trusted. Additive, under neozp D19 |

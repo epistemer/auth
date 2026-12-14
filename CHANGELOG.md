@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `ForgetReplaced()` (A44), a `FinishOption` for a `SignIn` with
+  `Replace(id)`: forgets the replaced session's registered device in the
+  same transaction, unless the new session uses it, and records
+  `device.removed` with reason `replaced` (interface §5.16.14a).
+
 ## [v0.8.0] - 2026-12-14
 
 Only the root module is tagged; `authschema` stays at v0.4.0. Amendments

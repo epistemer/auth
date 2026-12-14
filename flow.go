@@ -147,6 +147,7 @@ type finishOptions struct {
 	device      *string
 	label       *string
 	replace     *SessionID
+	forget      DeviceID
 	keepTokens  bool
 	signUp      *signUp
 }
@@ -174,6 +175,12 @@ func FactorLabel(label string) FinishOption { return func(o *finishOptions) { o.
 // room under session.max: one of those FlowSessions listed. An ID that
 // isn't a live session of the flow's user does nothing (§5.16.14).
 func Replace(id SessionID) FinishOption { return func(o *finishOptions) { o.replace = &id } }
+
+// Forget removes one of the user's registered devices in a SignIn's
+// Finish, in the same transaction, unless it is the device the new
+// session uses. It does not depend on Replace or on any session being
+// live; an empty, unknown or another user's ID does nothing (§5.16.14a).
+func Forget(id DeviceID) FinishOption { return func(o *finishOptions) { o.forget = id } }
 
 // Remember gives a SignIn's session the longer idle lifetime.
 func Remember() FinishOption { return func(o *finishOptions) { o.remember = true } }
@@ -968,11 +975,15 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 	}
 	var ended *Session
 	var replaced SessionID
+	var forgotDevice bool
 	var device, refresh, access string
 	var deviceExpires int64
 	var added bool
 	var deviceLabel string
 	err = a.db.Update(func(tx *bolt.Tx) error {
+		ended, replaced, forgotDevice = nil, "", false
+		device, refresh, access, deviceExpires, added, deviceLabel = "", "", "", 0, false, ""
+		sess.DeviceId, sess.Verified = "", v.verified
 		// The flow is spent here, in the transaction that makes the
 		// session: of two concurrent Finishes only one finds it.
 		proofs, err := a.spend(tx, hash)
@@ -980,7 +991,6 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 			return err
 		}
 		sess.Factors = proofs
-		device, deviceExpires, added, deviceLabel = "", 0, false, ""
 		// The device the flow used, if it still is one: its token is
 		// replaced now, and only now (§5.7.5). A session verified by it
 		// needs it still registered.
@@ -1047,7 +1057,6 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 		// The cap on live sessions, judged here so two sign-ins can't both
 		// take the last place; Replace makes room first (§5.16.12,
 		// §5.16.14).
-		replaced = ""
 		if o.replace != nil {
 			var r storepb.Session
 			err := store.Get(tx, store.Sessions, []byte(*o.replace), &r)
@@ -1057,6 +1066,21 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 					return err
 				}
 				replaced = SessionID(r.Id)
+			case err != nil && !errors.Is(err, store.ErrNotFound):
+				return err
+			}
+		}
+		// Forget removes a registered device of the flow's user in the same
+		// transaction, unless the new session uses it (§5.16.14a).
+		if o.forget != "" && string(o.forget) != sess.DeviceId {
+			var rd storepb.Device
+			err := store.Get(tx, store.Devices, []byte(o.forget), &rd)
+			switch {
+			case err == nil && rd.UserId == string(u.ID):
+				if err := deleteDevice(tx, &rd); err != nil {
+					return err
+				}
+				forgotDevice = true
 			case err != nil && !errors.Is(err, store.ErrNotFound):
 				return err
 			}
@@ -1089,6 +1113,9 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 	}
 	if replaced != "" {
 		a.record(ctx, Event{Kind: "session.ended", User: u.ID, Session: replaced, Reason: "replaced"})
+	}
+	if forgotDevice {
+		a.record(ctx, Event{Kind: "device.removed", User: u.ID, Reason: "forgotten"})
 	}
 	a.record(ctx, Event{Kind: "session.created", User: u.ID, Session: SessionID(sess.Id), Reason: verifiedWord(sess.Verified)})
 	if added {

@@ -6,6 +6,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.9.0] - 2026-12-14
+
+Only the root module is tagged. Amendment A44.
+
+### Added
+- `Forget(id DeviceID)` (A44), a `FinishOption` for `SignIn`: forgets
+  the user's registered device in the same `Finish` transaction, unless
+  the new session uses it, and records `device.removed` with reason
+  `forgotten`. Independent of `Replace` and session liveness, so an app
+  making room passes the replaced session's `Device` (interface §5.16.14a).
+
 ## [v0.8.0] - 2026-12-14
 
 Only the root module is tagged; `authschema` stays at v0.4.0. Amendments

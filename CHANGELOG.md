@@ -6,6 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.9.0] - 2026-12-14
+
+Only the root module is tagged. Amendment A44.
+
 ### Added
 - `Forget(id DeviceID)` (A44), a `FinishOption` for `SignIn`: forgets
   the user's registered device in the same `Finish` transaction, unless

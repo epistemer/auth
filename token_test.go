@@ -546,3 +546,49 @@ func TestKeepTokensJudgesTheSessionAtFinish(t *testing.T) {
 		t.Errorf("spend: %v", err)
 	}
 }
+
+// A41 rule 21: kept tokens don't move the generation, so two confirmations
+// of one session can both finish, and the later one replaces the earlier:
+// only its action can be spent.
+func TestKeepTokensLaterConfirmationReplaces(t *testing.T) {
+	k := newBearerKit(t)
+	res := bearerSignIn(t, k)
+	ctx := withSession(k.ctx, res.Session)
+	up, err := k.StepUp(ctx, res.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Challenge(ctx, up.Token, MethodEmailCode); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Prove(ctx, up.Token, EmailCode(k.lastCode(t, saraMail))); err != nil {
+		t.Fatal(err)
+	}
+	verified, err := k.Finish(ctx, up.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = withSession(k.ctx, verified.Session)
+	var tokens []string
+	for _, action := range []string{"pay order 42", "pay order 43"} {
+		c, err := k.Confirm(ctx, verified.Session, action)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.Prove(ctx, c.Token, Password(goodPassword)); err != nil {
+			t.Fatal(err)
+		}
+		tokens = append(tokens, c.Token)
+	}
+	for _, tok := range tokens {
+		if kept, err := k.Finish(ctx, tok, KeepTokens()); err != nil || kept.Access != "" || kept.Refresh != "" {
+			t.Fatalf("Finish: %+v %v", kept, err)
+		}
+	}
+	if err := k.Spend(ctx, verified.Session, "pay order 42"); !errors.Is(err, ErrNotConfirmed) {
+		t.Errorf("the replaced confirmation: %v", err)
+	}
+	if err := k.Spend(ctx, verified.Session, "pay order 43"); err != nil {
+		t.Errorf("the later confirmation: %v", err)
+	}
+}

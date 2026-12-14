@@ -938,7 +938,7 @@ func Replace(id SessionID) FinishOption // SignIn: end this session of the user'
 var ErrSessionLimit // Conflict: the user holds session.max live sessions
 
 // A41. A step-up or confirmation of a verified bearer session that keeps its tokens.
-func KeepTokens() FinishOption // StepUp, Confirm: Result.Access and Result.Refresh stay empty
+func KeepTokens() FinishOption // StepUp, Confirm: Result.Access and Result.Refresh stay empty on a verified bearer session; any other gets new tokens
 
 // A37. Ends the bearer session a refresh token belongs to.
 func (a *Auth) SignOutRefresh(ctx context.Context, refresh string) error
@@ -1615,8 +1615,8 @@ proves anything.
    (`unlinked`). `Link` stores the identity for the user named, and
    records the proof, in one transaction, if the user is one the
    `Directory` knows who is new to auth: no password, no credential, no
-   recovery codes, no device, no session (ended ones included), no
-   invitation or recovery under way; else `ErrBadCredentials` (reason
+   recovery codes, no device, no session it hasn't ended (an expired one
+   included), no invitation or recovery under way; else `ErrBadCredentials` (reason
    `not_new`) and nothing is stored. An identity linked meanwhile is
    `duplicate`. The rule stops an app's sign-up from linking an identity
    to an account it found by email; it can't stop one that names an
@@ -1791,7 +1791,11 @@ proves anything.
     gave it new tokens already). The proofs are added, the confirmation
     is made (rule 2) and `Result.Access` and `Result.Refresh` are empty:
     the client goes on with the tokens it holds, and a `Spend` with them
-    succeeds once.
+    succeeds once. The session itself changes as in any `Finish`: new
+    claims and a device trusted by this step-up apply to the kept tokens
+    too. Since the generation doesn't move, two confirmations of one
+    session can both finish, and the later one replaces the earlier, as
+    rule 2 says: only the later action can be spent.
 22. On a cookie session, or a bearer session the step-up itself verifies,
     `KeepTokens()` changes nothing: the generation goes up and the tokens
     are new, as §5.1.12 says. A session is never verified by a step-up
@@ -1802,8 +1806,11 @@ proves anything.
     can't take new tokens mid-call, and keeps §5.1.9's actions behind a
     proof of their own. A change of password or PIN meant to lock out
     someone who may hold this session's tokens must not use `KeepTokens()`:
-    with it, a copied refresh token goes on working after the change, until
-    either copy is refreshed and reuse ends the session (§5.6.8).
+    with it, a copied refresh token goes on working after the change. The
+    first copy refreshed succeeds and rotates, so whoever refreshes first
+    holds a live pair; only the other copy's next use is reuse and ends
+    the session (§5.6.8). A copied access token works until its `exp`. A password or PIN change
+    that only keeps a working client signed in may use it.
 
 **Signing up from a proved address (A42).**
 

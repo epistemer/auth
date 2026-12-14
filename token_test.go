@@ -558,7 +558,9 @@ func TestKeepTokensLaterConfirmationReplaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k.Challenge(ctx, up.Token, MethodEmailCode)
+	if _, err := k.Challenge(ctx, up.Token, MethodEmailCode); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := k.Prove(ctx, up.Token, EmailCode(k.lastCode(t, saraMail))); err != nil {
 		t.Fatal(err)
 	}
@@ -579,7 +581,7 @@ func TestKeepTokensLaterConfirmationReplaces(t *testing.T) {
 		tokens = append(tokens, c.Token)
 	}
 	for _, tok := range tokens {
-		if kept, err := k.Finish(ctx, tok, KeepTokens()); err != nil || kept.Access != "" {
+		if kept, err := k.Finish(ctx, tok, KeepTokens()); err != nil || kept.Access != "" || kept.Refresh != "" {
 			t.Fatalf("Finish: %+v %v", kept, err)
 		}
 	}

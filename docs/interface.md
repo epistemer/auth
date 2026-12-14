@@ -1806,9 +1806,10 @@ proves anything.
     can't take new tokens mid-call, and keeps §5.1.9's actions behind a
     proof of their own. A change of password or PIN meant to lock out
     someone who may hold this session's tokens must not use `KeepTokens()`:
-    with it, a copied refresh token goes on working after the change, until
-    either copy is refreshed and reuse ends the session (§5.6.8), and a
-    copied access token works until its `exp`. A password or PIN change
+    with it, a copied refresh token goes on working after the change. The
+    first copy refreshed succeeds and rotates, so whoever refreshes first
+    holds a live pair; only the other copy's next use is reuse and ends
+    the session (§5.6.8). A copied access token works until its `exp`. A password or PIN change
     that only keeps a working client signed in may use it.
 
 **Signing up from a proved address (A42).**

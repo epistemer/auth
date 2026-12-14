@@ -147,7 +147,18 @@ type finishOptions struct {
 	device      *string
 	label       *string
 	replace     *SessionID
+	keepTokens  bool
 }
+
+// KeepTokens finishes a StepUp, or a Confirm, of a bearer session that was
+// verified before it without new tokens: the session keeps its generation,
+// so the access and refresh tokens it holds stay valid, and Result.Access
+// and Result.Refresh are empty. It suits a client that sends requests side
+// by side and confirms an action mid-way, where new tokens would turn away
+// the requests in flight. The kept tokens gain what the step-up proved, as
+// the new ones would have (interface §5.1.12, A41). A cookie session, or a
+// bearer session the step-up verifies, ignores it and gets new tokens.
+func KeepTokens() FinishOption { return func(o *finishOptions) { o.keepTokens = true } }
 
 // NewPassword sets the password a Recover, an Accept or an Enroll of the
 // password stores.
@@ -1126,7 +1137,7 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 	sess := new(storepb.Session)
 	var device, refresh, access string
 	var deviceExpires int64
-	var added bool
+	var added, keep bool
 	var deviceLabel string
 	err = a.db.Update(func(tx *bolt.Tx) error {
 		proofs, err := a.spend(tx, hash)
@@ -1139,8 +1150,13 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 		if !a.live(sess) || cur.superseded(sess) {
 			return errNoSession
 		}
-		if err := store.Delete(tx, store.SessionTokens, sess.TokenHash); err != nil {
-			return err
+		// KeepTokens holds only for a bearer session already verified: a
+		// step-up that raises a session's level always rotates (A41).
+		keep = o.keepTokens && sess.Carrier == storepb.Carrier_CARRIER_BEARER && sess.Verified
+		if !keep {
+			if err := store.Delete(tx, store.SessionTokens, sess.TokenHash); err != nil {
+				return err
+			}
 		}
 		// Judged again under the write lock: a factor enrolled since the
 		// view takes away what an address code proved (§5.7.2).
@@ -1152,9 +1168,11 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 		if v.verified && !sess.Verified && !two && !a.policy(ctx, u).AllowUnverified {
 			return errChanged
 		}
-		sess.TokenHash = tokenHash
+		if !keep {
+			sess.TokenHash = tokenHash
+			sess.Generation++
+		}
 		sess.Verified = sess.Verified || two
-		sess.Generation++
 		sess.Factors = append(sess.Factors, proofs...)
 		sess.Claims = claims
 		// A Confirm leaves its one confirmation, replacing an earlier one
@@ -1178,7 +1196,7 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 			device, added, sess.DeviceId, deviceExpires, deviceLabel = t, true, nd.Id, nd.Expires, nd.Label
 		}
 		// New tokens for the new privilege; the old refresh tokens end.
-		if sess.Carrier == storepb.Carrier_CARRIER_BEARER {
+		if sess.Carrier == storepb.Carrier_CARRIER_BEARER && !keep {
 			if err := a.retireRefresh(tx, sess.Id); err != nil {
 				return err
 			}

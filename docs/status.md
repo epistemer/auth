@@ -3,6 +3,38 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14: A41, a confirmation that keeps a client's tokens
+
+- **Asked by you:** a payments app's mobile API is locked, and its client
+  can't take new tokens in the answer to a confirmation, a PIN change or a
+  password change. Every step-up rotated a bearer session's tokens, so the
+  app would be signed out by confirming a payment. You picked changing
+  auth over changing the API.
+- **Landed** (interface §5.16.21–23, amendment A41): `KeepTokens()`, a
+  `FinishOption` for `StepUp` and `Confirm`. On a bearer session that was
+  verified before the flow, `Finish` adds the proofs and the confirmation
+  and leaves the token, generation and token records alone; `Result`
+  carries no tokens. On a cookie session, or a bearer session the step-up
+  verifies, it changes nothing.
+- **Decided for you** (additive, under neozp D19): an opt-in per `Finish`,
+  not a setting, so only the call that needs it pays for it; verification
+  never happens without new tokens. The cost, written in rule 23: the kept
+  tokens gain the step-up's §5.1.9 freshness, so a stolen token gains it
+  too.
+- **Tests:** `TestBearerStepUpKeepsTokens`, which fails without the change:
+  an unverified session still rotates; a verified one keeps working
+  tokens, gets an empty `Result`, and spends its confirmation once.
+- **Reviewed** by Gemini on the PR, two findings, both taken:
+  - Rule 21 said "verified before the flow started"; the code looks when
+    `Finish` runs. That is safe (the step-up that verified the session
+    rotated its tokens), so rule 21 now says so, and
+    `TestKeepTokensJudgesTheSessionAtFinish` pins it.
+  - A password or PIN change after a kept step-up leaves a copied refresh
+    token working. Rule 23 now says such a change must not use
+    `KeepTokens()`; refresh reuse still ends a copied session.
+- **Waiting on you:** a second look by the other model family at these
+  fixes before it merges, then the `v0.8.0` tag.
+
 ## 2026-12-11: A39 reviewed; `approval/v0.1.0`
 
 - **Asked by you:** the second-model review `auth/approval` owed, on one of

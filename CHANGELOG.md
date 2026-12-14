@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.8.0] - 2026-12-14
+
+Only the root module is tagged; `authschema` stays at v0.4.0. Amendments
+A41–A43, reviewed before the tag.
+
 ### Added
 - `CheckPIN(pin)` (A43) judges a new PIN as `NewPIN`'s `Finish` does, so
   an app can refuse a weak PIN before it commits what the PIN goes with.

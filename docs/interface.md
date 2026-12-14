@@ -919,6 +919,7 @@ const MethodPIN = "pin"
 func PIN(pin string) Proof
 func NewPIN(pin string) FinishOption // Enroll of MethodPIN
 func (a *Auth) PINState(ctx context.Context, id UserID) (PINInfo, error)
+func (a *Auth) CheckPIN(pin string) error // A43: ErrPINWeak, as NewPIN's Finish judges it
 type PINInfo struct {
 	Set     bool      // the user has a PIN auth can check
 	Locked  bool      // pin.tries wrong PINs in a row; a new PIN unlocks it
@@ -2343,4 +2344,5 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A39 | 2026-12-11 | §4.15, §5.17 | neozp#24: a nested module `auth/approval`, a second person's approval of an action, in the app's PostgreSQL transaction: `Propose`, `Approve` (never by the proposer), `Reject` (the proposer's own is a withdrawal), `Waiting`, `Open`, a `Recorder` for the app's audit trail, and `Schema` for the app's migration ([ADR 0013](adr/0013-second-approval.md)). Additive, so this package's call under neozp D19 |
 | A40 | 2026-12-11 | §4.7, §4.16, §5.10.11–14, §8 | A nested module `auth/accesspg`: `auth/access` with its groups, grants and memberships in the app's PostgreSQL, every method on the `Querier` it is given, so a change of power commits with the app's data ([ADR 0014](adr/0014-access-in-postgresql.md), neozp#30). The core gains `(*Perm).Level()` and `access.Lookup(key)`, which a second store needs. Additive, under neozp D19 |
 | A42 | 2026-12-14 | §4.14, §5.16.24–30 | `SignUp(id, c)`, a `FinishOption` for a `ProveAddress` flow: a user the app's `Directory` knows, new to auth, whose own address the flow proved, gets a first password and a verified session in one `Finish`. Adds `ErrNotNew`. For a mobile app whose applicant proves a phone, applies and is signed in to follow the application, and a member registered by another who confirms the phone on first use. Rule 30 is the trade-off. Additive, under neozp D19 |
+| A43 | 2026-12-14 | §4.14 | `CheckPIN(pin)` judges a new PIN as `NewPIN`'s `Finish` does, so an app can refuse a weak PIN before it commits what the PIN goes with (an application that signs its applicant up, then enrolls the PIN). It reads no user and changes nothing. Additive, under neozp D19 |
 | A41 | 2026-12-14 | §4.14, §5.16.21–23 | `KeepTokens()`, a `FinishOption`: a step-up or confirmation of a bearer session verified before it keeps its tokens, so a mobile client with a fixed API isn't signed out by confirming a payment. Its tokens gain the step-up's freshness (rule 23, the trade-off). Additive, under neozp D19 |

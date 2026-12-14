@@ -186,3 +186,18 @@ func TestSignUpConcurrent(t *testing.T) {
 		t.Fatalf("%d sign-ups succeeded: %v", ok, errs)
 	}
 }
+
+// A43: CheckPIN judges a PIN as NewPIN's Finish does.
+func TestCheckPIN(t *testing.T) {
+	k := newExtKit(t, nil)
+	for _, weak := range []string{"111111", "123456", "987654", "12345", "1234567", "12a456", ""} {
+		if err := k.CheckPIN(weak); !errors.Is(err, ErrPINWeak) {
+			t.Errorf("%q: %v", weak, err)
+		}
+	}
+	for _, ok := range []string{"258036", "٢٥٨٠٣٦"} {
+		if err := k.CheckPIN(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+}

@@ -3,6 +3,16 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-14: A43, CheckPIN
+
+- **Asked for by:** the same app, which signs an applicant up and enrolls
+  the PIN after it commits the application. A weak PIN found then would
+  leave an application whose PIN the applicant thought was set.
+- **Landed** (interface §4.14, amendment A43): `CheckPIN`, the judge
+  `setPIN` uses, exported. It reads no user and changes nothing.
+- **Decided for you** (additive, under neozp D19): no new rule; §5.16.6 is
+  unchanged.
+
 ## 2026-12-14: A42, signing up from a proved address
 
 - **Asked for by:** a payments app whose applicant proves a phone with a

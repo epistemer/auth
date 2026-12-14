@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `CheckPIN(pin)` (A43) judges a new PIN as `NewPIN`'s `Finish` does, so
+  an app can refuse a weak PIN before it commits what the PIN goes with.
 - `KeepTokens()` (A41), a `FinishOption`: the `Finish` of a `StepUp` or
   `Confirm` of a bearer session that was verified before it keeps the
   session's tokens and generation, and returns no new ones. A mobile

@@ -610,9 +610,9 @@ func TestNoSessionMax(t *testing.T) {
 	}
 }
 
-// §5.16.14a (A44): ForgetReplaced forgets the replaced session's device in
-// the same Finish transaction, unless the new session uses it.
-func TestForgetReplaced(t *testing.T) {
+// §5.16.14a (A44): Forget removes a registered device of the flow's user in
+// the same SignIn Finish transaction, unless the new session uses it.
+func TestForget(t *testing.T) {
 	twoFactorReady := func(t *testing.T, k *kit, login, addr string, start ...StartOption) Flow {
 		t.Helper()
 		k.clock.advance(time.Hour)
@@ -634,19 +634,19 @@ func TestForgetReplaced(t *testing.T) {
 		}
 		return f
 	}
-	hasRemoved := func(k *kit, sess SessionID) bool {
+	hasRemoved := func(k *kit) bool {
 		return slices.ContainsFunc(k.events.all, func(e Event) bool {
-			return e.Kind == "device.removed" && e.User == "u1" && e.Session == sess && e.Reason == "replaced"
+			return e.Kind == "device.removed" && e.User == "u1" && e.Reason == "forgotten"
 		})
 	}
 
-	t.Run("forgets replaced device and rejects its token", func(t *testing.T) {
+	t.Run("forgets device with Replace and rejects its token", func(t *testing.T) {
 		k := newExtKit(t, func(c *extConfig) { c.max = 1 })
 		s1 := twoFactorSignIn(t, k, nil, RememberDevice("old phone"))
 		oldDev := s1.device
 
 		f := twoFactorReady(t, k, "sara", saraMail)
-		res, err := k.Finish(k.ctx, f.Token, Replace(s1.Session.ID), RememberDevice("new phone"), ForgetReplaced())
+		res, err := k.Finish(k.ctx, f.Token, Replace(s1.Session.ID), RememberDevice("new phone"), Forget(s1.Session.Device))
 		if err != nil {
 			t.Fatalf("Finish: %v", err)
 		}
@@ -658,8 +658,8 @@ func TestForgetReplaced(t *testing.T) {
 		if err != nil || len(ds) != 1 || ds[0].ID != res.Session.Device || ds[0].ID == s1.Session.Device {
 			t.Fatalf("devices %+v %v", ds, err)
 		}
-		if !hasRemoved(k, s1.Session.ID) {
-			t.Errorf("missing device.removed(replaced) in %+v", k.events.all)
+		if !hasRemoved(k) {
+			t.Errorf("missing device.removed(forgotten) in %+v", k.events.all)
 		}
 		// The forgotten device's token no longer counts on a new sign-in.
 		next := passwordOnly(t, k, "sara", Device(oldDev))
@@ -668,7 +668,46 @@ func TestForgetReplaced(t *testing.T) {
 		}
 	})
 
-	t.Run("without ForgetReplaced keeps device", func(t *testing.T) {
+	t.Run("forgets device without Replace and when replaced session was revoked", func(t *testing.T) {
+		k := newExtKit(t, func(c *extConfig) { c.max = 2 })
+		s1 := twoFactorSignIn(t, k, nil, RememberDevice("revoked phone"))
+		s2 := twoFactorSignIn(t, k, nil, RememberDevice("standalone phone"))
+		// Revoke s1 before Finish (as if ended between FlowSessions and Finish).
+		if err := k.Revoke(k.ctx, "u1", s1.Session.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		f := twoFactorReady(t, k, "sara", saraMail)
+		if _, err := k.Finish(k.ctx, f.Token, Replace(s1.Session.ID), Forget(s1.Session.Device)); err != nil {
+			t.Fatalf("Finish after revoke: %v", err)
+		}
+		if !hasRemoved(k) {
+			t.Errorf("missing device.removed(forgotten) after revoke: %+v", k.events.all)
+		}
+		if ds, _ := k.Devices(k.ctx, "u1"); len(ds) != 1 || ds[0].ID != s2.Session.Device {
+			t.Fatalf("devices after revoke+Forget: %+v", ds)
+		}
+		if next := passwordOnly(t, k, "sara", Device(s1.device)); next.Verified || next.Ready {
+			t.Errorf("revoked session's device still trusted: %+v", next)
+		}
+
+		// Forget works without Replace too (e.g. an already-ended session's device).
+		if err := k.Revoke(k.ctx, "u1", s2.Session.ID); err != nil {
+			t.Fatal(err)
+		}
+		f2 := twoFactorReady(t, k, "sara", saraMail)
+		if _, err := k.Finish(k.ctx, f2.Token, Forget(s2.Session.Device)); err != nil {
+			t.Fatalf("Finish without Replace: %v", err)
+		}
+		if ds, _ := k.Devices(k.ctx, "u1"); len(ds) != 0 {
+			t.Fatalf("devices after Forget without Replace: %+v", ds)
+		}
+		if next := passwordOnly(t, k, "sara", Device(s2.device)); next.Verified || next.Ready {
+			t.Errorf("standalone forgotten device still trusted: %+v", next)
+		}
+	})
+
+	t.Run("without Forget keeps device", func(t *testing.T) {
 		k := newExtKit(t, func(c *extConfig) { c.max = 1 })
 		s1 := twoFactorSignIn(t, k, nil, RememberDevice("phone"))
 		f := twoFactorReady(t, k, "sara", saraMail)
@@ -694,7 +733,7 @@ func TestForgetReplaced(t *testing.T) {
 
 		// Unknown Replace id at the cap: ErrSessionLimit keeps the device.
 		f := twoFactorReady(t, k, "sara", saraMail)
-		if _, err := k.Finish(k.ctx, f.Token, Replace("no-such-session"), ForgetReplaced()); !errors.Is(err, ErrSessionLimit) {
+		if _, err := k.Finish(k.ctx, f.Token, Replace("no-such-session"), Forget(s1.Session.Device)); !errors.Is(err, ErrSessionLimit) {
 			t.Fatalf("unknown replace: %v", err)
 		}
 		if ds, _ := k.Devices(k.ctx, "u1"); len(ds) != 1 || ds[0].ID != s1.Session.Device {
@@ -712,7 +751,7 @@ func TestForgetReplaced(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tight.Finish(k.ctx, f.Token, Replace(s1.Session.ID), ForgetReplaced()); !errors.Is(err, ErrSessionLimit) {
+		if _, err := tight.Finish(k.ctx, f.Token, Replace(s1.Session.ID), Forget(s1.Session.Device)); !errors.Is(err, ErrSessionLimit) {
 			t.Fatalf("tight cap: %v", err)
 		}
 		if ss, _ := k.Sessions(k.ctx, "u1"); len(ss) != 2 {
@@ -741,7 +780,7 @@ func TestForgetReplaced(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := k.kinds("device.removed")
-		if _, err := k.Finish(k.ctx, f.Token, Replace(s1.Session.ID), ForgetReplaced()); !errors.Is(err, ErrNotReady) {
+		if _, err := k.Finish(k.ctx, f.Token, Replace(s1.Session.ID), Forget(s1.Session.Device)); !errors.Is(err, ErrNotReady) {
 			t.Fatalf("errChanged: %v", err)
 		}
 		if ss, _ := k.Sessions(k.ctx, "u1"); len(ss) != 2 {
@@ -759,7 +798,7 @@ func TestForgetReplaced(t *testing.T) {
 		if _, err := k.Finish(k.ctx, spent.Token, Replace(s2.Session.ID)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := k.Finish(k.ctx, spent.Token, Replace(s1.Session.ID), ForgetReplaced()); !errors.Is(err, ErrFlowExpired) {
+		if _, err := k.Finish(k.ctx, spent.Token, Replace(s1.Session.ID), Forget(s1.Session.Device)); !errors.Is(err, ErrFlowExpired) {
 			t.Fatalf("spent flow: %v", err)
 		}
 		if ds, _ := k.Devices(k.ctx, "u1"); len(ds) != 1 || ds[0].ID != s1.Session.Device {
@@ -776,7 +815,7 @@ func TestForgetReplaced(t *testing.T) {
 
 		// Flow used the same device.
 		f := passwordOnly(t, k, "sara", Device(s1.device))
-		res, err := k.Finish(k.ctx, f.Token, Replace(s1.Session.ID), ForgetReplaced())
+		res, err := k.Finish(k.ctx, f.Token, Replace(s1.Session.ID), Forget(s1.Session.Device))
 		if err != nil {
 			t.Fatalf("Finish used device: %v", err)
 		}
@@ -794,7 +833,7 @@ func TestForgetReplaced(t *testing.T) {
 		k2 := newExtKit(t, func(c *extConfig) { c.max = 1 }, WithPolicy(func(context.Context, User) Policy { return Policy{} }))
 		s2 := twoFactorSignIn(t, k2, nil, RememberDevice("laptop"))
 		f2 := twoFactorReady(t, k2, "sara", saraMail, Device(s2.device))
-		res2, err := k2.Finish(k2.ctx, f2.Token, Replace(s2.Session.ID), RememberDevice("laptop renamed"), ForgetReplaced())
+		res2, err := k2.Finish(k2.ctx, f2.Token, Replace(s2.Session.ID), RememberDevice("laptop renamed"), Forget(s2.Session.Device))
 		if err != nil {
 			t.Fatalf("Finish remembered again: %v", err)
 		}
@@ -824,14 +863,9 @@ func TestForgetReplaced(t *testing.T) {
 		}
 	})
 
-	t.Run("without Replace or non-replacing Replace forgets nothing", func(t *testing.T) {
+	t.Run("empty, unknown, another user's device, or non-SignIn flow forgets nothing", func(t *testing.T) {
 		k := newExtKit(t, nil)
 		s1 := twoFactorSignIn(t, k, nil, RememberDevice("sara phone"))
-		noDev := twoFactorSignIn(t, k, nil)
-		ended := twoFactorSignIn(t, k, nil, RememberDevice("ended phone"))
-		if err := k.Revoke(k.ctx, "u1", ended.Session.ID); err != nil {
-			t.Fatal(err)
-		}
 
 		omarFlow, _ := k.SignIn(k.ctx, "omar", Cookie())
 		omarFlow, _ = k.Prove(k.ctx, omarFlow.Token, Password(goodPassword))
@@ -843,32 +877,33 @@ func TestForgetReplaced(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// Without Replace.
-		if _, err := k.Finish(k.ctx, twoFactorReady(t, k, "sara", saraMail).Token, ForgetReplaced()); err != nil {
+		// Empty device ID.
+		if _, err := k.Finish(k.ctx, twoFactorReady(t, k, "sara", saraMail).Token, Forget("")); err != nil {
 			t.Fatal(err)
 		}
-		// Unknown session ID.
-		if _, err := k.Finish(k.ctx, twoFactorReady(t, k, "sara", saraMail).Token, Replace("unknown-id"), ForgetReplaced()); err != nil {
+		// Unknown device ID.
+		if _, err := k.Finish(k.ctx, twoFactorReady(t, k, "sara", saraMail).Token, Forget("unknown-device")); err != nil {
 			t.Fatal(err)
 		}
-		// Another user's live session.
-		if _, err := k.Finish(k.ctx, twoFactorReady(t, k, "sara", saraMail).Token, Replace(omarRes.Session.ID), ForgetReplaced()); err != nil {
+		// Another user's device ID.
+		if _, err := k.Finish(k.ctx, twoFactorReady(t, k, "sara", saraMail).Token, Forget(omarRes.Session.Device)); err != nil {
 			t.Fatal(err)
 		}
-		// Already ended session of the same user.
-		if _, err := k.Finish(k.ctx, twoFactorReady(t, k, "sara", saraMail).Token, Replace(ended.Session.ID), ForgetReplaced()); err != nil {
+		// Another flow's Finish (StepUp) ignores Forget.
+		ctx := withSession(k.ctx, s1.Session)
+		up, err := k.StepUp(ctx, s1.Session)
+		if err != nil {
 			t.Fatal(err)
 		}
-		// Live session with no device.
-		if _, err := k.Finish(k.ctx, twoFactorReady(t, k, "sara", saraMail).Token, Replace(noDev.Session.ID), ForgetReplaced()); err != nil {
+		if _, err := k.Prove(ctx, up.Token, Password(goodPassword)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.Finish(ctx, up.Token, Forget(s1.Session.Device)); err != nil {
 			t.Fatal(err)
 		}
 
-		if ds, _ := k.Devices(k.ctx, "u1"); len(ds) != 2 || ds[0].ID != s1.Session.Device || ds[1].ID != ended.Session.Device {
+		if ds, _ := k.Devices(k.ctx, "u1"); len(ds) != 1 || ds[0].ID != s1.Session.Device {
 			t.Fatalf("sara devices changed: %+v", ds)
-		}
-		if os, _ := k.Sessions(k.ctx, "u2"); len(os) != 1 {
-			t.Fatalf("omar session ended: %+v", os)
 		}
 		if ods, _ := k.Devices(k.ctx, "u2"); len(ods) != 1 || ods[0].ID != omarRes.Session.Device {
 			t.Fatalf("omar devices changed: %+v", ods)

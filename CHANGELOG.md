@@ -7,10 +7,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- `ForgetReplaced()` (A44), a `FinishOption` for a `SignIn` with
-  `Replace(id)`: forgets the replaced session's registered device in the
-  same transaction, unless the new session uses it, and records
-  `device.removed` with reason `replaced` (interface §5.16.14a).
+- `Forget(id DeviceID)` (A44), a `FinishOption` for `SignIn`: forgets
+  the user's registered device in the same `Finish` transaction, unless
+  the new session uses it, and records `device.removed` with reason
+  `forgotten`. Independent of `Replace` and session liveness, so an app
+  making room passes the replaced session's `Device` (interface §5.16.14a).
 
 ## [v0.8.0] - 2026-12-14
 

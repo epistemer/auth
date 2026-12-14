@@ -3,27 +3,31 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
-## 2026-12-14: A44, ForgetReplaced
+## 2026-12-14: A44, Forget
 
 - **Asked for by:** an app at `session.max` that signs in with
   `Replace(sessionID)` and then calls `ForgetDevice` for the replaced
   session's device after `Finish`. A failure on that second write left
   the replaced device trusted.
-- **Landed** (interface §4.14, §5.16.14a, amendment A44):
-  `ForgetReplaced()`, a `FinishOption` for a `SignIn` with `Replace(id)`.
-  When `Replace` ends a live session of the flow's user that has a
-  device other than the new session's (`sess.DeviceId`), `Finish`
-  deletes that device in the same bbolt `Update` transaction and records
-  `device.removed` with reason `replaced` after the commit. A refused or
-  failed `Finish` writes nothing; without `Replace`, or when `Replace`
-  does nothing, it does nothing.
-- **Tests:** `TestForgetReplaced` in `a34_test.go`, covering forgotten
-  device rejection on a new sign-in, no change without `ForgetReplaced`,
+- **Landed** (interface §4.14, §5.16.14a, amendment A44): `Forget(id DeviceID)`,
+  a `FinishOption` for `SignIn`. `Finish` forgets that registered device
+  of the flow's user in the same bbolt `Update` transaction unless it is
+  `sess.DeviceId`, and records `device.removed` with reason `forgotten`
+  after the commit. It does not depend on `Replace` or on any session
+  being live, so an app making room passes the `Device` of the session
+  it replaces and still forgets it if that session is revoked or expires
+  between `FlowSessions` and `Finish`. Empty, unknown, or other-user IDs
+  do nothing, other flows ignore it, and a refused or failed `Finish`
+  writes nothing.
+- **Tests:** `TestForget` in `a34_test.go`, covering forgotten device
+  rejection with and without `Replace`, forgetting when the replaced
+  session is revoked before `Finish`, no change without `Forget`,
   rollback on `ErrSessionLimit` and failed `Finish`, keeping the device
-  when it is the new session's own device (used or remembered again),
-  and no-op without `Replace` or on unknown, other-user, ended, or
-  deviceless sessions.
-- **Waiting on you:** review by the other model family before merge.
+  when it is `sess.DeviceId` (used or remembered again), and no-op for
+  empty, unknown, another user's device, or non-`SignIn` flows.
+- **Review** (other model family): the first shape, `ForgetReplaced()`,
+  missed a replaced session ended before `Finish`; `Forget(id)` closes it.
+- **Waiting on you:** nothing.
 
 ## 2026-12-14: v0.8.0 tagged
 

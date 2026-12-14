@@ -141,15 +141,15 @@ func RecoveryCode(code string) Proof { return secret{MethodRecoveryCode, code} }
 type FinishOption func(*finishOptions)
 
 type finishOptions struct {
-	newPassword    *string
-	newPIN         *string
-	remember       bool
-	device         *string
-	label          *string
-	replace        *SessionID
-	forgetReplaced bool
-	keepTokens     bool
-	signUp         *signUp
+	newPassword *string
+	newPIN      *string
+	remember    bool
+	device      *string
+	label       *string
+	replace     *SessionID
+	forget      DeviceID
+	keepTokens  bool
+	signUp      *signUp
 }
 
 // KeepTokens finishes a StepUp, or a Confirm, of a bearer session that is
@@ -176,11 +176,11 @@ func FactorLabel(label string) FinishOption { return func(o *finishOptions) { o.
 // isn't a live session of the flow's user does nothing (§5.16.14).
 func Replace(id SessionID) FinishOption { return func(o *finishOptions) { o.replace = &id } }
 
-// ForgetReplaced forgets the replaced session's registered device in the
-// same SignIn Finish transaction as Replace, unless it is the device the
-// new session uses. Without Replace, or when Replace does nothing, it does
-// nothing (§5.16.14a).
-func ForgetReplaced() FinishOption { return func(o *finishOptions) { o.forgetReplaced = true } }
+// Forget removes one of the user's registered devices in a SignIn's
+// Finish, in the same transaction, unless it is the device the new
+// session uses. It does not depend on Replace or on any session being
+// live; an empty, unknown or another user's ID does nothing (§5.16.14a).
+func Forget(id DeviceID) FinishOption { return func(o *finishOptions) { o.forget = id } }
 
 // Remember gives a SignIn's session the longer idle lifetime.
 func Remember() FinishOption { return func(o *finishOptions) { o.remember = true } }
@@ -1056,7 +1056,7 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 		}
 		// The cap on live sessions, judged here so two sign-ins can't both
 		// take the last place; Replace makes room first (§5.16.12,
-		// §5.16.14, §5.16.14a).
+		// §5.16.14).
 		if o.replace != nil {
 			var r storepb.Session
 			err := store.Get(tx, store.Sessions, []byte(*o.replace), &r)
@@ -1066,19 +1066,21 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 					return err
 				}
 				replaced = SessionID(r.Id)
-				if o.forgetReplaced && r.DeviceId != "" && r.DeviceId != sess.DeviceId {
-					var rd storepb.Device
-					err := store.Get(tx, store.Devices, []byte(r.DeviceId), &rd)
-					switch {
-					case err == nil && rd.UserId == string(u.ID):
-						if err := deleteDevice(tx, &rd); err != nil {
-							return err
-						}
-						forgotDevice = true
-					case err != nil && !errors.Is(err, store.ErrNotFound):
-						return err
-					}
+			case err != nil && !errors.Is(err, store.ErrNotFound):
+				return err
+			}
+		}
+		// Forget removes a registered device of the flow's user in the same
+		// transaction, unless the new session uses it (§5.16.14a).
+		if o.forget != "" && string(o.forget) != sess.DeviceId {
+			var rd storepb.Device
+			err := store.Get(tx, store.Devices, []byte(o.forget), &rd)
+			switch {
+			case err == nil && rd.UserId == string(u.ID):
+				if err := deleteDevice(tx, &rd); err != nil {
+					return err
 				}
+				forgotDevice = true
 			case err != nil && !errors.Is(err, store.ErrNotFound):
 				return err
 			}
@@ -1113,7 +1115,7 @@ func (a *Auth) finishSignIn(ctx context.Context, hash []byte, rec *storepb.Flow,
 		a.record(ctx, Event{Kind: "session.ended", User: u.ID, Session: replaced, Reason: "replaced"})
 	}
 	if forgotDevice {
-		a.record(ctx, Event{Kind: "device.removed", User: u.ID, Session: replaced, Reason: "replaced"})
+		a.record(ctx, Event{Kind: "device.removed", User: u.ID, Reason: "forgotten"})
 	}
 	a.record(ctx, Event{Kind: "session.created", User: u.ID, Session: SessionID(sess.Id), Reason: verifiedWord(sess.Verified)})
 	if added {

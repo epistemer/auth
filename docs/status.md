@@ -59,8 +59,16 @@ taken for you, what's next, and what's waiting on you.
 - **Tests:** `TestBearerStepUpKeepsTokens`, which fails without the change:
   an unverified session still rotates; a verified one keeps working
   tokens, gets an empty `Result`, and spends its confirmation once.
-- **Waiting on you:** the review by the other model family before it
-  merges (a §5 rule), then the `v0.8.0` tag.
+- **Reviewed** by Gemini on the PR, two findings, both taken:
+  - Rule 21 said "verified before the flow started"; the code looks when
+    `Finish` runs. That is safe (the step-up that verified the session
+    rotated its tokens), so rule 21 now says so, and
+    `TestKeepTokensJudgesTheSessionAtFinish` pins it.
+  - A password or PIN change after a kept step-up leaves a copied refresh
+    token working. Rule 23 now says such a change must not use
+    `KeepTokens()`; refresh reuse still ends a copied session.
+- **Waiting on you:** a second look by the other model family at these
+  fixes before it merges, then the `v0.8.0` tag.
 
 ## 2026-12-11: A39 reviewed; `approval/v0.1.0`
 

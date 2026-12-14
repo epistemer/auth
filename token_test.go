@@ -506,3 +506,43 @@ func TestBearerStepUpKeepsTokens(t *testing.T) {
 		t.Errorf("the refresh token after a kept confirmation: %+v %v", next, err)
 	}
 }
+
+// A41 rule 21: KeepTokens looks at the session when Finish runs. A
+// confirmation started on an unverified session, which another step-up
+// verified in the meantime (with new tokens), keeps the tokens that step-up
+// gave.
+func TestKeepTokensJudgesTheSessionAtFinish(t *testing.T) {
+	k := newBearerKit(t)
+	res := bearerSignIn(t, k)
+	ctx := withSession(k.ctx, res.Session)
+	c, err := k.Confirm(ctx, res.Session, "pay order 42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := k.StepUp(ctx, res.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.Challenge(ctx, up.Token, MethodEmailCode)
+	if _, err := k.Prove(ctx, up.Token, EmailCode(k.lastCode(t, saraMail))); err != nil {
+		t.Fatal(err)
+	}
+	verified, err := k.Finish(ctx, up.Token)
+	if err != nil || verified.Access == "" || !verified.Session.Verified {
+		t.Fatalf("the step-up that verifies: %+v %v", verified, err)
+	}
+	ctx = withSession(k.ctx, verified.Session)
+	if _, err := k.Prove(ctx, c.Token, Password(goodPassword)); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := k.Finish(ctx, c.Token, KeepTokens())
+	if err != nil || kept.Access != "" || kept.Refresh != "" {
+		t.Fatalf("a confirmation finished on a session verified since it started: %+v %v", kept, err)
+	}
+	if code, _ := k.api(t, verified.Access); code != 200 {
+		t.Errorf("the verified access token after the kept confirmation: %d", code)
+	}
+	if err := k.Spend(ctx, verified.Session, "pay order 42"); err != nil {
+		t.Errorf("spend: %v", err)
+	}
+}

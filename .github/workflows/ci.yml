@@ -106,3 +106,19 @@ jobs:
             echo "== $m"
             (cd "$m" && go vet ./... && go test -race ./...)
           done
+
+  skills:
+    name: Skills
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Skill copies for Claude and Gemini match
+        run: |
+          set -e
+          for d in .claude/skills/*/; do
+            n=$(basename "$d")
+            diff -r "$d" ".agents/skills/$n"
+          done
+          diff -r -q .agents/skills .claude/skills | grep -v VENDORED && exit 1 || true

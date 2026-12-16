@@ -1,12 +1,12 @@
 ---
 name: auth
-description: How to use auth (github.com/epistemer/auth), neozp's authentication package, with sign-in flows, sessions on a cookie or bearer tokens, devices, passkeys (auth/passkey), OpenID Connect providers (auth/oidc), and permissions in auth/access (also scoped to one resource: access.ScopedPermission, CanOn, WithOwner), and API keys (auth/apikey), a second person's approval of an action in the app's PostgreSQL transaction (auth/approval: Propose, Approve, Reject, ErrSamePerson), plus one-time confirmations of an action (Confirm, Spend), a PIN (MethodPIN, NewPIN, PINState), a cap on live sessions (session.max, FlowSessions, Replace, Flow.NewDevice), SignOutRefresh and proving an address no user holds (ProveAddress). Use it when wiring auth into an app (auth.New, Directory, Sender, Policy, authschema in the cfgx schema), writing sign-in, step-up, recovery, invitation or enroll handlers (SignIn, SignInWithout, Prove, Challenge, Follow, Finish), adding passkeys (passkey.New, passkey.Response, authschema.Passkey, passkeytest), signing in with a provider (oidc.New, oidc.Callback, authschema.OIDC, Flow.Unlinked, Link, Identities, Unlink), protecting routes (Load, Require, Within, access.Can), building an API with access and refresh tokens, managing sessions, devices, factors or users (Revoke, ForgetDevice, RemoveFactor, ResetFactors, DeleteUser, Sweep, Rekey), declaring permissions and groups, answering auth's errors, or testing with authtest.
+description: How to use auth (github.com/epistemer/auth), neozp's authentication package, with sign-in flows, sessions on a cookie or bearer tokens, devices, passkeys (auth/passkey), OpenID Connect providers (auth/oidc), and permissions in auth/access (also scoped to one resource: access.ScopedPermission, CanOn, WithOwner), and API keys (auth/apikey), a second person's approval of an action in the app's PostgreSQL transaction (auth/approval: Propose, Approve, Reject, ErrSamePerson), plus one-time confirmations of a declared act (DeclareAct, ConfirmAct, SpendAct), searching declared permissions (access.Search), API keys scoped to declared permissions (CreateFor, Grants, Perms), a PIN (MethodPIN, NewPIN, PINState), a cap on live sessions (session.max, FlowSessions, Replace, Flow.NewDevice), SignOutRefresh and proving an address no user holds (ProveAddress). Use it when wiring auth into an app (auth.New, Directory, Sender, Policy, authschema in the cfgx schema), writing sign-in, step-up, recovery, invitation or enroll handlers (SignIn, SignInWithout, Prove, Challenge, Follow, Finish), adding passkeys (passkey.New, passkey.Response, authschema.Passkey, passkeytest), signing in with a provider (oidc.New, oidc.Callback, authschema.OIDC, Flow.Unlinked, Link, Identities, Unlink), protecting routes (Load, Require, Within, access.Can), building an API with access and refresh tokens, managing sessions, devices, factors or users (Revoke, ForgetDevice, RemoveFactor, ResetFactors, DeleteUser, Sweep, Rekey), declaring permissions and groups, answering auth's errors, or testing with authtest.
 ---
 
 # Using auth
 
-Written for **auth v0.9.0** (2026-12-14), with `authschema/v0.4.0`, `approval/v0.1.0`,
-`passkey/v0.4.0`, `oidc/v0.3.0` and `apikey/v0.1.0`, cfgx, i18n and errors. Look
+Written for **auth v0.10.0** (2026-12-16), with `authschema/v0.4.0`, `approval/v0.1.0`,
+`passkey/v0.4.0`, `oidc/v0.3.0` and `apikey/v0.2.0`, cfgx, i18n and errors. Look
 at the version in the app's go.mod; if it's newer, read the repo's
 CHANGELOG.md. The source is `https://github.com/epistemer/auth`; docs/interface.md is the
 full contract, §6 its examples, and `examples/shop` a whole app with an
@@ -243,15 +243,20 @@ a, err := auth.New(db, cfg, dir, mailer,
 
 ## Confirming one action, PINs, session caps, addresses (v0.6.0)
 
-- **Confirm one operation** (a transfer of a sum to someone):
-  `f, _ := a.Confirm(ctx, sess, "transfer:"+id+":"+amount)` is a `StepUp`
+- **Confirm one operation** (a transfer of a sum to someone). Since
+  v0.10.0 the act is declared once, like a permission:
+  `var Transfer = auth.DeclareAct("transfer")` at package level, then
+  `f, _ := a.ConfirmAct(ctx, sess, Transfer, id+":"+amount)` and later
+  `a.SpendAct(ctx, res.Session, Transfer, id+":"+amount)`. The detail names
+  the one instance; never write the act's name as a string. (`Confirm` and
+  `Spend` with a purpose string are deprecated.) `ConfirmAct` is a `StepUp`
   whose `Finish` leaves the session holding that one confirmation
   (`f.Confirms` names it; show it to the user). Then, in the handler that
-  acts, `a.Spend(ctx, res.Session, purpose)` uses it up: once, for exactly
+  acts, `a.SpendAct(ctx, res.Session, act, detail)` uses it up: once, for exactly
   that purpose, within `confirm.lifetime` (2m), by the same session. Call
-  `Spend` before your own transaction, and build the purpose from the
+  `SpendAct` before your own transaction, and build the detail from the
   request's own values, never from the client's echo of it. A later
-  `Confirm` replaces the earlier one; a plain `StepUp` leaves it. Use the
+  `ConfirmAct` replaces the earlier one; a plain `StepUp` leaves it. Use the
   session from `res.Session` or the next request: the copy from before the
   step-up is superseded (`ErrNoSession`). `ErrNotConfirmed` (403) otherwise.
 - **A PIN** for confirming on a phone: `Enroll(ctx, sess, auth.MethodPIN)` is
@@ -362,6 +367,11 @@ ac.Join(ctx, adminID, access.Root) // root holds every declared permission
   route. `CanOn` panics for another kind than the permission's, or with no
   `WithOwner`: it shows when the route is first run. `Require(ac.CanOn(...))`
   can't know the id from the request: ask in the handler.
+- **Searching permissions** (v0.10.0, A47): `hits, err := access.Search(ctx,
+  tr, access.Query{Text: q, Limit: 20})` finds declared permissions by key or
+  by text in the request's locale or the source locale; each `Hit` carries
+  the `*Perm` and its text. It is how an admin page picks a permission to
+  grant without knowing its key: grant the `Hit.Perm`, never a key typed in.
 
 ## Errors
 
@@ -410,10 +420,14 @@ k.Events()
 - For an end-to-end test, run the handler on `httptest.NewTLSServer` with
   a cookie jar, as `examples/shop/internal/shop/shop_test.go` does.
 
-## API keys (`auth/apikey`, v0.1.0)
+## API keys (`auth/apikey`, v0.2.0)
 
 `keys, err := apikey.New(db, apikey.WithPrefix("cfk"))`. `k, token, err :=
-keys.Create(ctx, owner, "Acme's feed", []string{TalksRead.Key()})`: show
+keys.CreateFor(ctx, owner, "Acme's feed", []*access.Perm{TalksRead})`
+(v0.2.0; `Create` with key strings is deprecated, and a nil or undeclared
+permission is `ErrScope`). `k.Grants(p)` says whether the key's scopes name a
+declared permission and `k.Perms()` lists them (`Allows` with a key string is
+deprecated); like `Allows`, these read the scopes only. Show
 `token` once; the store can't give it back (only a SHA-256 is kept).
 On each API request: `k, err := keys.Verify(ctx, header)`; `ErrInvalid` is
 a 401, any other error is an outage, a 503 (not 401); then `k.Can(ctx, ac,
@@ -445,6 +459,13 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   device in the same transaction, unless the new session uses it. When
   making room with `Replace(sid)`, pass the replaced session's `Device`
   (from `FlowSessions`) instead of calling `ForgetDevice` afterwards.
+
+## Added in v0.10.0
+
+- **Declared acts** (A45): `DeclareAct`, `Act.Name`, `Acts()`, `ConfirmAct`,
+  `SpendAct`; see "Confirming one action" above.
+- **Typed key scopes** (A46): `apikey.CreateFor`, `Key.Grants`, `Key.Perms`.
+- **Permission search** (A47): `access.Search`.
 
 ## Out of v0.6
 

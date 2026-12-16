@@ -377,3 +377,44 @@ func TestCan(t *testing.T) {
 		t.Errorf("a key of a user in no group: %v", err)
 	}
 }
+
+var (
+	a46Read  = access.Permission("a46.talks.read", "Read talks")
+	a46Write = access.Permission("a46.talks.write", "Write talks")
+)
+
+// A46: a key's scopes are declared permissions; Grants and Perms read them
+// back as the declared handles.
+func TestCreateForGrantsPerms(t *testing.T) {
+	keys, _ := apikeytest.New(t)
+	k, secret, err := keys.CreateFor(ctx, "u1", "feed", []*access.Perm{a46Write, a46Read, a46Read})
+	if err != nil || secret == "" {
+		t.Fatalf("CreateFor: %v", err)
+	}
+	if strings.Join(k.Scopes, ",") != "a46.talks.read,a46.talks.write" {
+		t.Fatalf("Scopes = %q", k.Scopes)
+	}
+	if !k.Grants(a46Read) || !k.Grants(a46Write) {
+		t.Fatal("Grants refuses a scope")
+	}
+	if ps := k.Perms(); len(ps) != 2 || ps[0] != a46Read || ps[1] != a46Write {
+		t.Fatalf("Perms = %v", ps)
+	}
+	// A handle that isn't the declared one grants nothing, even with its key.
+	if k.Grants(&access.Perm{}) || k.Grants(nil) {
+		t.Fatal("Grants took an undeclared permission")
+	}
+	for _, bad := range [][]*access.Perm{nil, {nil}, {a46Read, &access.Perm{}}} {
+		if _, _, err := keys.CreateFor(ctx, "u1", "feed", bad); !errors.Is(err, apikey.ErrScope) {
+			t.Errorf("CreateFor(%v) = %v, want ErrScope", bad, err)
+		}
+	}
+	// A scope whose permission code no longer declares is left out of Perms.
+	old, _, err := keys.Create(ctx, "u1", "old", []string{"a46.gone", "a46.talks.read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps := old.Perms(); len(ps) != 1 || ps[0] != a46Read {
+		t.Fatalf("Perms with a gone scope = %v", ps)
+	}
+}

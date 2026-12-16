@@ -18,9 +18,10 @@ taken for you, what's next, and what's waiting on you.
   `apikey` checks a handle against `access.Permissions()` so it still
   requires auth v0.5.0; `ScopedPermission`'s resource kind stays a string
   for now (no app uses it).
-- **Next:** a review by the other model family; then auth v0.10.0 and
-  `apikey/v0.2.0`.
-- **Waiting on you:** the review and the tags.
+- **Review:** Reviewed by `mai-code-2-flash` through Copilot: no blocking findings (Claude
+  also read the diff). Dated for release; auth v0.10.0 and `apikey/v0.2.0`
+  are tagged on the merge.
+- **Waiting on you:** nothing.
 
 ## 2026-12-14: A44, Forget
 

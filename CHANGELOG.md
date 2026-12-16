@@ -6,7 +6,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendments A45–A47. `apikey` is tagged on its own.
+## [v0.10.0] - 2026-12-16
+
+Amendments A45–A47. The root module and `apikey/v0.2.0` are tagged.
 
 ### Added
 - `DeclareAct(name)`, `Act`, `Acts()`, `ConfirmAct` and `SpendAct` (A45): a

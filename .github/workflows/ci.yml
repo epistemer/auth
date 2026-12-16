@@ -106,3 +106,37 @@ jobs:
             echo "== $m"
             (cd "$m" && go vet ./... && go test -race ./...)
           done
+
+  skills:
+    name: Skills
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: false
+
+      - name: Check out neozp's tools
+        run: |
+          git clone -q --depth 1 https://github.com/epistemer/neozp "$RUNNER_TEMP/neozp"
+          # Until neozp's tools/agents is on main, use the branch that adds it.
+          if [ ! -x "$RUNNER_TEMP/neozp/tools/agents/check" ]; then
+            rm -rf "$RUNNER_TEMP/neozp"
+            git clone -q --depth 1 --branch claude/project-skills https://github.com/epistemer/neozp "$RUNNER_TEMP/neozp"
+          fi
+
+      - name: Agent files and skills (neozp tools/agents/check)
+        run: |
+          args=()
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            args+=(-base "origin/${{ github.base_ref }}")
+          elif [ "${{ github.ref_type }}" = tag ]; then
+            args+=(-release "${{ github.ref_name }}")
+          fi
+          "$RUNNER_TEMP/neozp/tools/agents/check" "${args[@]}" .

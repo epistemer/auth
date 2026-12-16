@@ -3,6 +3,26 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-16: A45–A47, typed acts, typed key scopes, permission search
+
+- **Asked for by:** epistemer, 2026-12-16: no magic strings where a
+  declaration can stand, and permissions searchable at run time.
+- **Landed** (pull request, not merged): A45, `DeclareAct` and
+  `ConfirmAct`/`SpendAct`; A46, `apikey.CreateFor`, `Key.Grants`,
+  `Key.Perms`; A47, `access.Search`.
+- **Decided for you (defaults):** the string forms are deprecated, not
+  removed, so this stays additive (staticcheck flags each use); an act
+  carries its instance in `detail` (the purpose is the name, a space and the
+  detail), so pending confirmations made with the old call still spend;
+  stored key scopes stay keys and an undeclared one grants nothing;
+  `apikey` checks a handle against `access.Permissions()` so it still
+  requires auth v0.5.0; `ScopedPermission`'s resource kind stays a string
+  for now (no app uses it).
+- **Review:** Reviewed by `mai-code-2-flash` through Copilot: no blocking findings (Claude
+  also read the diff). Dated for release; auth v0.10.0 and `apikey/v0.2.0`
+  are tagged on the merge.
+- **Waiting on you:** nothing.
+
 ## 2026-12-14: A44, Forget
 
 - **Asked for by:** an app at `session.max` that signs in with

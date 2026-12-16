@@ -85,7 +85,36 @@ type Key struct {
 // Allows reports whether the key's scopes name a permission key. It is the
 // scopes only: it says nothing of the owner's rights or a revocation (the
 // Key a Verify returns is live; use Can to admit a request).
+//
+// Deprecated: use Grants with the declared permission (A46).
 func (k Key) Allows(permission string) bool { return slices.Contains(k.Scopes, permission) }
+
+// Grants reports whether the key's scopes name p, a permission code
+// declares (A46). Like Allows, it is the scopes only: use Can to admit a
+// request.
+func (k Key) Grants(p *access.Perm) bool {
+	return declared(p) && slices.Contains(k.Scopes, p.Key())
+}
+
+// Perms returns the permissions the key's scopes name that code still
+// declares, by key (A46). A scope whose permission is no longer declared is
+// left out: it grants nothing.
+func (k Key) Perms() []*access.Perm {
+	var out []*access.Perm
+	for _, p := range access.Permissions() {
+		if slices.Contains(k.Scopes, p.Key()) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// declared reports whether p is the handle access declared for its key.
+// (access.Permissions, not access.Lookup: this module still requires an
+// auth without Lookup.)
+func declared(p *access.Perm) bool {
+	return p != nil && slices.Contains(access.Permissions(), p)
+}
 
 // Can admits the key for p: the key's scopes name p and the key's owner
 // holds it now (ac.Check), so a key is never stronger than its owner. It
@@ -201,10 +230,26 @@ func encode(r *apikeypb.Key) ([]byte, error) {
 	return proto.MarshalOptions{Deterministic: true}.Marshal(r)
 }
 
+// CreateFor makes a key for owner whose scopes are perms, permissions code
+// declares, at least one (A46). A nil or undeclared permission is ErrScope.
+// Otherwise it is Create.
+func (s *Store) CreateFor(ctx context.Context, owner auth.UserID, name string, perms []*access.Perm) (Key, string, error) {
+	scopes := make([]string, 0, len(perms))
+	for _, p := range perms {
+		if !declared(p) {
+			return Key{}, "", ErrScope
+		}
+		scopes = append(scopes, p.Key())
+	}
+	return s.Create(ctx, owner, name, scopes)
+}
+
 // Create makes a key for owner and returns it with its secret, the whole
 // string a program sends. The secret is shown here once: the store keeps no
 // way to read it back. scopes are permission keys (access.Perm.Key), at
 // least one.
+//
+// Deprecated: use CreateFor with the declared permissions (A46).
 func (s *Store) Create(ctx context.Context, owner auth.UserID, name string, scopes []string) (Key, string, error) {
 	if owner == "" || strings.ContainsRune(string(owner), 0) {
 		return Key{}, "", errors.New("apikey: Create needs an owner")

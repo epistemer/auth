@@ -6,6 +6,23 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Amendments A45–A47. `apikey` is tagged on its own.
+
+### Added
+- `DeclareAct(name)`, `Act`, `Acts()`, `ConfirmAct` and `SpendAct` (A45): a
+  confirmation's act is declared once in code; the call passes the declared
+  value and the instance's detail.
+- `access.Search(ctx, tr, q)` (A47): declared permissions by key or text in
+  the request's locale.
+- `apikey`: `Store.CreateFor` with declared permissions, `Key.Grants(p)` and
+  `Key.Perms()` (A46).
+
+### Deprecated
+- `Auth.Confirm` and `Auth.Spend` with a purpose string: use `ConfirmAct` and
+  `SpendAct` (A45).
+- `apikey`: `Store.Create` and `Key.Allows` with permission keys: use
+  `CreateFor` and `Grants` (A46).
+
 ## [v0.9.0] - 2026-12-14
 
 Only the root module is tagged. Amendment A44.

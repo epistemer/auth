@@ -559,6 +559,11 @@ func (p *Perm) Key() string
 func (p *Perm) Kind() string // the kind of a ScopedPermission, else ""
 func (p *Perm) T(ctx context.Context, args ...any) string // an i18n.Ter: key "permission.<key>"
 func Permissions() []*Perm                                // every one declared
+// A47. Search: declared permissions whose key or text (ctx's locale, or
+// tr's default, and the source locale) holds q.Text, in key order.
+type Query struct{ Text string; Limit int }
+type Hit struct{ Perm *Perm; Text string }
+func Search(ctx context.Context, tr *i18n.Translator, q Query) ([]Hit, error)
 
 type GroupID string
 
@@ -872,7 +877,9 @@ type Key struct {
 	Revoked  time.Time // zero while live
 }
 
-func (k Key) Allows(permission string) bool
+func (k Key) Allows(permission string) bool // Deprecated (A46): Grants
+func (k Key) Grants(p *access.Perm) bool    // A46: the scopes name p, a declared permission
+func (k Key) Perms() []*access.Perm         // A46: the scopes code still declares, by key
 // Can admits the key for p: its scopes name p and its owner holds p now.
 // It refuses (ErrForbidden) a permission scoped to a resource, which it can't
 // judge: CanOn is for that, and asks that the owner also owns the resource.
@@ -884,7 +891,9 @@ func WithPrefix(prefix string) Option // 2 to 8 lower-case letters; default "key
 func WithClock(now func() time.Time) Option
 
 // Create returns the key and the string a program sends, shown once.
-func (s *Store) Create(ctx context.Context, owner auth.UserID, name string, scopes []string) (Key, string, error)
+func (s *Store) Create(ctx context.Context, owner auth.UserID, name string, scopes []string) (Key, string, error) // Deprecated (A46): CreateFor
+// A46. CreateFor: scopes are declared permissions; nil or undeclared is ErrScope.
+func (s *Store) CreateFor(ctx context.Context, owner auth.UserID, name string, perms []*access.Perm) (Key, string, error)
 func (s *Store) Verify(ctx context.Context, presented string) (Key, error)
 func (s *Store) Used(ctx context.Context, k Key) error
 func (s *Store) Revoke(ctx context.Context, id string) error // any key: for an administrator
@@ -908,8 +917,19 @@ Everything here is additive ([ADR 0012](adr/0012-a34-a38.md)).
 // A34. A confirmation is a StepUp bound to a purpose, spent once.
 // Confirm starts it; its Finish upgrades the session as a StepUp's does and
 // leaves the session holding a confirmation of purpose. Spend uses it up.
-func (a *Auth) Confirm(ctx context.Context, s *Session, purpose string) (Flow, error)
-func (a *Auth) Spend(ctx context.Context, s *Session, purpose string) error
+func (a *Auth) Confirm(ctx context.Context, s *Session, purpose string) (Flow, error) // Deprecated (A45): ConfirmAct
+func (a *Auth) Spend(ctx context.Context, s *Session, purpose string) error            // Deprecated (A45): SpendAct
+// A45. An act is a kind of action a confirmation is for, declared once in
+// code. Its name: 1 to 128 bytes of UTF-8, no space or control character;
+// declaring one twice, or an invalid one, panics. The purpose is the name,
+// then a space and detail when detail isn't "". An act DeclareAct didn't
+// return is refused.
+type Act struct{ /* unexported */ }
+func DeclareAct(name string) *Act
+func (act *Act) Name() string
+func Acts() []*Act // every one declared, by name
+func (a *Auth) ConfirmAct(ctx context.Context, s *Session, act *Act, detail string) (Flow, error)
+func (a *Auth) SpendAct(ctx context.Context, s *Session, act *Act, detail string) error
 // Flow gains:
 //	Confirms string // the purpose a Confirm flow is for; "" in other flows
 var ErrNotConfirmed // Forbidden: no live confirmation of this purpose
@@ -2381,3 +2401,6 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A43 | 2026-12-14 | §4.14 | `CheckPIN(pin)` judges a new PIN as `NewPIN`'s `Finish` does, so an app can refuse a weak PIN before it commits what the PIN goes with (an application that signs its applicant up, then enrolls the PIN). It reads no user and changes nothing. Additive, under neozp D19 |
 | A41 | 2026-12-14 | §4.14, §5.16.21–23 | `KeepTokens()`, a `FinishOption`: a step-up or confirmation of a bearer session verified before it keeps its tokens, so a mobile client with a fixed API isn't signed out by confirming a payment. Its tokens gain the step-up's freshness (rule 23, the trade-off). Additive, under neozp D19 |
 | A44 | 2026-12-14 | §4.14, §5.16.14a | `Forget(id)`, a `FinishOption` for `SignIn`: forgets the user's registered device `id` in the same `Finish` transaction, unless the new session uses it, and records `device.removed` with reason `forgotten`. Does not depend on `Replace` or on any session being live, so an app making room passes the `Device` of the session it replaces and still forgets it if that session was revoked or expired before `Finish`, and avoids leaving the device trusted if a `ForgetDevice` after `Finish` fails. Additive, under neozp D19 |
+| A45 | 2026-12-16 | §4.14 | `DeclareAct(name)`, `Act`, `Acts`, `ConfirmAct` and `SpendAct`: a confirmation's act is a value declared once in code, with the instance in `detail`, so its name is never retyped where it is confirmed or spent. `Confirm` and `Spend` with a purpose string are deprecated, not removed: the stored purpose is the same string, so pending confirmations carry over. Decided by epistemer on 2026-12-16 (no strings where a declaration can stand) |
+| A46 | 2026-12-16 | §4.13 | `apikey`: `CreateFor` takes declared permissions; `Key.Grants(p)` and `Key.Perms()` read scopes back as the declared handles. `Create` and `Allows` with keys are deprecated. A stored key's scopes stay keys, since a key can outlive the code that declared a scope; `Perms` leaves out a scope no longer declared. Decided by epistemer on 2026-12-16 |
+| A47 | 2026-12-16 | §4.7 | `access.Search(ctx, tr, q)`: find declared permissions by key or text in the request's locale, as handlers' `Table.Search` finds routes, for an admin picking what to grant. Decided by epistemer on 2026-12-16 |

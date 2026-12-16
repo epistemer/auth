@@ -12,6 +12,8 @@ CHANGELOG.md. The source is `https://github.com/epistemer/auth`; docs/interface.
 full contract, §6 its examples, and `examples/shop` a whole app with an
 end-to-end test. Load the `cfgx` and `errors` skills too.
 
+Release tags this skill is written for: `v0.10.0`, `accesspg/v0.1.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.4.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
+
 ## The model
 
 - **The app owns its users; auth owns how they prove who they are.** The

@@ -113,6 +113,14 @@ Each package skill names the other skills it needs.
 - A package's skill is in its repository at `.claude/skills/<package>/`,
   with an identical copy at `.agents/skills/<package>/` for Gemini (agy),
   and its `GEMINI.md` points Gemini to it. CI fails when the copies differ.
+- Each package skill has a line "Release tags this skill is written for:"
+  listing the git tags it describes. neozp's `tools/agents/check` fails a
+  pull request that changes the exported API without changing the skill,
+  and a release whose tag the line doesn't name; in an app it fails when
+  go.mod requires a newer version than the vendored skill describes.
+- Rules for every model live in `AGENTS.md` and the vendored
+  `.agents/rules/neozp.md` (epistemer's standing decisions, with dates);
+  `CLAUDE.md` and `GEMINI.md` only import `AGENTS.md`.
 - An app vendors the skills it uses with this repository's
   `tools/skills/sync` (see its README). Never edit a vendored copy: fix the
   package's own skill and sync again.
@@ -127,4 +135,7 @@ Each package skill names the other skills it needs.
 - If you had to write such a literal because a package API takes a string,
   say so in the pull request, and name the package and call.
 - When a package's public API changes, update its skill in the same pull
-  request.
+  request. When you prepare a release, add its tag to the skill's tag line.
+- When epistemer makes a standing decision, write it in his words with the
+  date to `AGENTS.md` (or neozp's `.agents/rules/neozp.md` when it binds
+  every repository) in the same pull request, so every model reads it.

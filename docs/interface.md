@@ -1109,6 +1109,12 @@ func (ac *Access) GroupsOf(ctx context.Context, q Querier, u auth.UserID) ([]acc
 func (ac *Access) Members(ctx context.Context, q Querier, id access.GroupID) ([]auth.UserID, error)
 func (ac *Access) Granted(ctx context.Context, q Querier, id access.GroupID) ([]*access.Perm, error)
 func (ac *Access) Stale(ctx context.Context, q Querier) ([]string, error)
+
+// A48: the Access as a guard asks it, outside the app's transactions.
+type Pooled struct{ /* unexported */ }
+func (ac *Access) Pooled() Pooled
+func (p Pooled) Can(perm *access.Perm) auth.Requirement           // Access.Can
+func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) error // Access.Check on the pool
 ```
 
 ## 5. Rules
@@ -2404,3 +2410,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A45 | 2026-12-16 | §4.14 | `DeclareAct(name)`, `Act`, `Acts`, `ConfirmAct` and `SpendAct`: a confirmation's act is a value declared once in code, with the instance in `detail`, so its name is never retyped where it is confirmed or spent. `Confirm` and `Spend` with a purpose string are deprecated, not removed: the stored purpose is the same string, so pending confirmations carry over. Decided by epistemer on 2026-12-16 (no strings where a declaration can stand) |
 | A46 | 2026-12-16 | §4.13 | `apikey`: `CreateFor` takes declared permissions; `Key.Grants(p)` and `Key.Perms()` read scopes back as the declared handles. `Create` and `Allows` with keys are deprecated. A stored key's scopes stay keys, since a key can outlive the code that declared a scope; `Perms` leaves out a scope no longer declared. Decided by epistemer on 2026-12-16 |
 | A47 | 2026-12-16 | §4.7 | `access.Search(ctx, tr, q)`: find declared permissions by key or text in the request's locale, as handlers' `Table.Search` finds routes, for an admin picking what to grant. Decided by epistemer on 2026-12-16 |
+| A48 | 2026-12-19 | §4.16 | `accesspg`: `(*Access).Pooled()` returns a `Pooled` with `Can` and `Check(ctx, id, p)` reading through the pool, the two methods `handlers/authguard` asks of a permission store, so an app that keeps its groups in PostgreSQL can guard routes and API keys with authguard. Asked for by zaynpay, whose groups are in accesspg (its R0 postmortem, finding 7). Additive, under neozp D19 |

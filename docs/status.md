@@ -3,6 +3,21 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-19: A48, accesspg for authguard
+
+- **Asked for by:** zaynpay, whose groups live in accesspg: authguard took
+  only `auth/access`'s own store, so no route or API key there could go
+  through it (zaynpay's R0 postmortem, finding 7).
+- **Landed** (pull request, not merged): A48, `(*Access).Pooled()`, whose
+  `Can` and `Check(ctx, id, p)` read through the pool. handlers/authguard
+  takes it beside `*access.Access` in its own pull request.
+- **Decided for you (defaults):** a value type with the two methods, not an
+  interface in `auth/access`, so accesspg still requires auth v0.7.0 and
+  needs no root release; `Check` reads on the pool, as `Can` already does.
+- **Review:** waiting for the other model family (zaynpay's review list).
+- **Release:** `accesspg/v0.2.0` once merged.
+- **Waiting on you:** nothing.
+
 ## 2026-12-16: A45–A47, typed acts, typed key scopes, permission search
 
 - **Asked for by:** epistemer, 2026-12-16: no magic strings where a

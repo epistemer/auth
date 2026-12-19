@@ -589,6 +589,31 @@ func TestCan(t *testing.T) {
 	}
 }
 
+// A48: Pooled answers as Access does, through the pool, and has the method
+// set a guard over auth/access asks for.
+func TestPooled(t *testing.T) {
+	ac, p := newAccess(t)
+	var guard interface {
+		Can(*access.Perm) auth.Requirement
+		Check(context.Context, auth.UserID, *access.Perm) error
+	} = ac.Pooled()
+	if err := guard.Check(bg, "u1", payoutApprove); !errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("a user in no group: %v", err)
+	}
+	g, _ := ac.CreateGroup(bg, p, "Staff")
+	ac.Grant(bg, p, g.ID, payoutApprove)
+	ac.Join(bg, p, "u1", g.ID)
+	if err := guard.Check(bg, "u1", payoutApprove); err != nil {
+		t.Errorf("a member of a group granted it: %v", err)
+	}
+	if err := guard.Check(bg, "u1", reportView); !errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("a permission the group wasn't granted: %v", err)
+	}
+	if err := guard.Can(payoutApprove).Check(bg, &auth.Session{User: "u1", Verified: true}); err != nil {
+		t.Errorf("Can for a verified member: %v", err)
+	}
+}
+
 func get(h http.Handler, path string) int {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "https://shop.example"+path, nil))

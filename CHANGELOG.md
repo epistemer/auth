@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `accesspg`: `(*Access).Pooled()`, with `Can` and `Check(ctx, id, p)`
+  through the pool, so `handlers/authguard` can check permissions held in
+  PostgreSQL (A48). For `accesspg/v0.2.0`.
+
 ## [v0.10.0] - 2026-12-16
 
 Amendments A45–A47. The root module and `apikey/v0.2.0` are tagged.

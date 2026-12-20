@@ -3,6 +3,29 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-20: A48 review fixes
+
+- **Review (Gemini 4 Neon (High), 34,098 tokens):** no finding opened a
+  hole; four were about what the test proved and what the doc said.
+- **Fixed:**
+  - `TestPooled` passed with `Pooled.Can` made to admit everyone: it tried
+    `Can` once, on an allow. Now it denies a permission the group lacks, a
+    user in no group and no session, and a member who left (no stale read).
+    With `Can` mutated to admit, three of those fail.
+  - The doc of `Pooled.Check` said "nil, or ErrForbidden"; it also returns
+    the database's error, which a guard treats as the store being
+    unavailable. The doc says so and a cancelled context pins it.
+  - The zero `Pooled` panics in `Check` as `Access.Can` does at wiring.
+  - The test's setup dropped three errors, so a failed setup made the
+    denials pass for the wrong reason.
+- **Postmortem:** the test was written to show the method set matched what
+  a guard asks, with one success per method; nothing asked whether it would
+  fail if a method let everyone in, which is the question for security code.
+  The doc comment was copied from `Access.Check`'s first line and not read
+  against what the query returns.
+- **Not a finding:** a zero `Pooled` already panics at `Can` (wiring time).
+- **Waiting on you:** nothing.
+
 ## 2026-12-19: A48, accesspg for authguard
 
 - **Asked for by:** zaynpay, whose groups live in accesspg: authguard took
@@ -14,7 +37,8 @@ taken for you, what's next, and what's waiting on you.
 - **Decided for you (defaults):** a value type with the two methods, not an
   interface in `auth/access`, so accesspg still requires auth v0.7.0 and
   needs no root release; `Check` reads on the pool, as `Can` already does.
-- **Review:** waiting for the other model family (zaynpay's review list).
+- **Review:** Gemini 4 Neon (High), 2026-12-20, 34,098 tokens: nothing
+  opens a hole; the fixes below came from it (see the entry of 2026-12-20).
 - **Release:** `accesspg/v0.2.0` once merged.
 - **Waiting on you:** nothing.
 

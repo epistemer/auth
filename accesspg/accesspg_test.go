@@ -600,18 +600,66 @@ func TestPooled(t *testing.T) {
 	if err := guard.Check(bg, "u1", payoutApprove); !errors.Is(err, auth.ErrForbidden) {
 		t.Errorf("a user in no group: %v", err)
 	}
-	g, _ := ac.CreateGroup(bg, p, "Staff")
-	ac.Grant(bg, p, g.ID, payoutApprove)
-	ac.Join(bg, p, "u1", g.ID)
+	g, err := ac.CreateGroup(bg, p, "Staff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ac.Grant(bg, p, g.ID, payoutApprove); err != nil {
+		t.Fatal(err)
+	}
+	if err := ac.Join(bg, p, "u1", g.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := guard.Check(bg, "u1", payoutApprove); err != nil {
 		t.Errorf("a member of a group granted it: %v", err)
 	}
 	if err := guard.Check(bg, "u1", reportView); !errors.Is(err, auth.ErrForbidden) {
 		t.Errorf("a permission the group wasn't granted: %v", err)
 	}
-	if err := guard.Can(payoutApprove).Check(bg, &auth.Session{User: "u1", Verified: true}); err != nil {
+	verified := &auth.Session{User: "u1", Verified: true}
+	if err := guard.Can(payoutApprove).Check(bg, verified); err != nil {
 		t.Errorf("Can for a verified member: %v", err)
 	}
+	// What Can refuses: each of these would pass if Pooled.Can admitted.
+	for name, c := range map[string]struct {
+		perm *access.Perm
+		s    *auth.Session
+		want error
+	}{
+		"a permission the group wasn't granted": {reportView, verified, auth.ErrForbidden},
+		"a user in no group":                    {payoutApprove, &auth.Session{User: "u2", Verified: true}, auth.ErrForbidden},
+		"no session":                            {payoutApprove, nil, auth.ErrNoSession},
+	} {
+		if err := guard.Can(c.perm).Check(bg, c.s); !errors.Is(err, c.want) {
+			t.Errorf("Can, %s: %v, want %v", name, err, c.want)
+		}
+	}
+	// No stale read: the next check sees a member who left.
+	if err := ac.Leave(bg, p, "u1", g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := guard.Check(bg, "u1", payoutApprove); !errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("a member who left: %v", err)
+	}
+	if err := guard.Can(payoutApprove).Check(bg, verified); !errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("Can for a member who left: %v", err)
+	}
+	// A failing database is neither an answer of yes nor of no.
+	gone, cancel := context.WithCancel(bg)
+	cancel()
+	if err := guard.Check(gone, "u1", payoutApprove); err == nil || errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("a cancelled context: %v, want the database's error", err)
+	}
+}
+
+func TestZeroPooledPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("Check on the zero Pooled didn't panic")
+		}
+	}()
+	var z accesspg.Pooled
+	z.Check(bg, "u1", payoutApprove)
 }
 
 func get(h http.Handler, path string) int {

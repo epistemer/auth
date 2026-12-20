@@ -374,6 +374,10 @@ ac.Join(ctx, adminID, access.Root) // root holds every declared permission
   by text in the request's locale or the source locale; each `Hit` carries
   the `*Perm` and its text. It is how an admin page picks a permission to
   grant without knowing its key: grant the `Hit.Perm`, never a key typed in.
+- **Groups in PostgreSQL** (`auth/accesspg`): `ac.Pooled()` (A48, on main
+  for `accesspg/v0.2.0`, not yet tagged) is the `Access` as
+  `handlers/authguard` asks for it: `Can(p)` and `Check(ctx, id, p)` through
+  the pool. Pass it to `authguard.New`; a zero `Pooled` panics.
 
 ## Errors
 

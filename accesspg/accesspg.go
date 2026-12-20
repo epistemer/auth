@@ -161,6 +161,34 @@ func (ac *Access) Can(p *access.Perm) auth.Requirement {
 	return requirement{ac, p}
 }
 
+// Pooled is the Access as an app's guard asks it, outside any transaction of
+// the app's: Can as Access.Can, and Check through the pool New was given.
+// It has the method set of auth/access's *Access for those two, so a guard
+// written for either takes it, as handlers/authguard does (A48).
+type Pooled struct{ ac *Access }
+
+// Pooled returns the Access reading through its pool.
+func (ac *Access) Pooled() Pooled {
+	if ac == nil {
+		panic("accesspg: Pooled on a nil Access")
+	}
+	return Pooled{ac}
+}
+
+// Can is Access.Can.
+func (p Pooled) Can(perm *access.Perm) auth.Requirement { return p.ac.Can(perm) }
+
+// Check is Access.Check through the pool: nil, ErrForbidden, or the
+// database's own error (a pool or context failure), never nil for one. A
+// guard treats an error that is not ErrForbidden as the store being
+// unavailable, so a caller must not turn it into either answer.
+func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) error {
+	if p.ac == nil {
+		panic("accesspg: the zero Pooled; get one from Access.Pooled")
+	}
+	return p.ac.Check(ctx, p.ac.pool, id, perm)
+}
+
 // scopedRequirement is CanOn(p, res).
 type scopedRequirement struct {
 	requirement

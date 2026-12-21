@@ -44,6 +44,8 @@ not in code-reviews."
   type JobName string
 
   const SettleDay JobName = "settlement.day" // the only place this text appears
+
+  // where the API takes a plain string, pass string(SettleDay)
   ```
 
   Then report the gap: each such string is a candidate for a typed form in

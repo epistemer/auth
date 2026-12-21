@@ -6,9 +6,9 @@ CI fails when a copy differs from neozp's.
 
 These are epistemer's standing decisions, with the day each was made. They
 bind every session in every neozp repository and every app built on neozp,
-whichever model runs it (Claude, Gemini, Copilot). Claude reads this file
-through `CLAUDE.md`, Gemini through `GEMINI.md` and agy natively; all three
-read the same text. Where any other note, memory, design record, skill or
+whichever model runs it. Claude reads this file through `CLAUDE.md`, Gemini
+through `GEMINI.md` and agy natively; all three read the same text. Any
+other tool is pointed at `AGENTS.md`. Where any other note, memory, design record, skill or
 earlier default disagrees with this file, this file wins, and the other text
 gets fixed in the same pull request.
 
@@ -48,7 +48,12 @@ gets fixed in the same pull request.
 9. **Every bug gets a postmortem,** not only a fix: how it got in and why
    nothing caught it, with the check that now would. (2026-12-16)
 10. **Cross-model review.** A pull request is reviewed by the other model
-    family before it merges. Framework fixes then merge without waiting for
+    family before it merges, both ways: "Claude should review all the code
+    Gemini writes similar to how Gemini reviews claude's code! ... Neon's
+    review of hellium implementation doesn't count as cross-model!!"
+    (2026-12-20) Two Gemini models, or two Claude models, are one family.
+    No CI check enforces this: the session that merges confirms the review
+    happened. Framework fixes then merge without waiting for
     epistemer: "There is a real loss of productivity when you wait for my
     confirmation to fix a bug, tag the release, push the fix/tag, or merge
     the fix." (2026-12-14) API design, breaking changes and interface locks

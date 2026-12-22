@@ -113,7 +113,10 @@ if !flow.Ready {
 	return
 }
 res, err := a.Finish(ctx, flow.Token)
-if err != nil { fail(w, r, err); return } // ErrSessionLimit keeps the flow: don't clear it
+if errors.Is(err, auth.ErrSessionLimit) {
+	flow.Write(w) // the flow stays: the next request lists FlowSessions and finishes with Replace
+}
+if err != nil { fail(w, r, err); return }
 res.Write(w) // session and device cookies; clears the flow cookie
 ```
 
@@ -314,6 +317,7 @@ id, err := approvals.Propose(ctx, tx, approval.Proposal{
 })
 // another request, another tx: check the approver may (permission, a step-up) first
 p, err := approvals.Approve(ctx, tx, id, approval.Actor{Kind: "staff", ID: "9"})
+if err != nil { tx.Rollback(ctx); return err } // ErrSamePerson, ErrNotWaiting, the store's
 // p.Action is the proposal's, not the route's: check it before acting
 if p.Action != "pricing.publish" { tx.Rollback(ctx); return errWrongAction }
 // carry p out in the same tx; an error rolls the approval back too
@@ -331,9 +335,9 @@ if p.Action != "pricing.publish" { tx.Rollback(ctx); return errWrongAction }
   thing, but it is only a read. Lock the subject's own row if two
   proposals at once matter. `Open(ctx, q, except, limit)` is a work list
   without the reader's own proposals.
-- `Approve` takes only an id, so a route for one action can be handed
+- `Approve` and `Reject` take only an id, so a route for one action can be handed
   the id of another's proposal. Check the returned `p.Action` (and that
-  this approver may approve it) and roll the transaction back if not.
+  this person may decide it) and roll the transaction back if not.
 - Which actions need a second person and who may approve them are the
   app's. Check them, and `auth.Within` for a recent proof, before
   `Approve`, in the same transaction. Keep secrets out of `Data`: whoever

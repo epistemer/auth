@@ -131,10 +131,11 @@ jobs:
             echo "::error::.claude/skills/VENDORED gives no full commit for neozp; re-vendor with neozp's tools/skills/sync"
             exit 1
           fi
+          rm -rf "$RUNNER_TEMP/neozp"
           git init -q "$RUNNER_TEMP/neozp"
           git -C "$RUNNER_TEMP/neozp" fetch -q --depth 1 https://github.com/epistemer/neozp "$commit"
           git -C "$RUNNER_TEMP/neozp" checkout -q FETCH_HEAD
-          main=$(git ls-remote https://github.com/epistemer/neozp refs/heads/main | cut -f1)
+          main=$(git ls-remote https://github.com/epistemer/neozp refs/heads/main | cut -f1) || main="" # only for the notice
           if [ -n "$main" ] && [ "$main" != "$commit" ]; then
             echo "::notice::neozp's rules and skill here are from $commit and neozp main is at $main; re-vendor with neozp's tools/skills/sync if they changed"
           fi

@@ -528,7 +528,7 @@ func (ac *Access) keepARoot(ctx context.Context, q Querier, u auth.UserID, every
 	if ac.lastMember != nil {
 		leaving := []access.GroupID{access.Root}
 		if everyGroup {
-			rows, err := q.Query(ctx, "select group_id from auth_access_members where user_id = $1 order by group_id", string(u))
+			rows, err := q.Query(ctx, "select group_id from auth_access_members where user_id = $1", string(u))
 			if err != nil {
 				return err
 			}
@@ -539,6 +539,9 @@ func (ac *Access) keepARoot(ctx context.Context, q Querier, u auth.UserID, every
 			}); err != nil {
 				return err
 			}
+			// Sorted in Go, by bytes, as the reads sort: the database's
+			// collation may order them otherwise.
+			slices.Sort(leaving)
 		}
 		return ac.lastMember(ctx, q, u, leaving)
 	}

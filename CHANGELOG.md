@@ -14,7 +14,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   with its own rule for who stays in charge decides whether root's last
   member may leave root or be removed; its check runs in the same
   transaction, in place of the refusal, and is told which groups the member
-  leaves. Without it nothing changes. For `accesspg/v0.2.0`.
+  leaves, sorted by bytes. Without it nothing changes. For `accesspg/v0.2.0`.
 
 ### Fixed
 - `accesspg`: a `Join` to root now writes root's row, as a removal from

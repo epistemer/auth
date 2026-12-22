@@ -3,8 +3,10 @@ package auth
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/epistemer/errors"
 	bolt "go.etcd.io/bbolt"
@@ -101,6 +103,18 @@ func (a *Auth) pinMAC(id UserID, pin string) []byte {
 	return a.keys.MAC(secrets.PINs, []byte(id), []byte(pin))
 }
 
+// arabicDigits are the runs of ten digits in Unicode's Arabic block, each from
+// its zero: the Arabic-Indic ones and the Extended ones. The block ends where
+// Syriac's begins.
+var arabicDigits = func() (runs []unicode.Range16) {
+	for _, run := range unicode.Digit.R16 {
+		if run.Lo >= unicode.Arabic.R16[0].Lo && run.Hi < unicode.Syriac.R16[0].Lo {
+			runs = append(runs, run)
+		}
+	}
+	return runs
+}()
+
 // normalizePIN folds a PIN to ASCII digits after NFKC (which folds
 // full-width digits): ASCII digits, and the Arabic-Indic and Extended
 // Arabic-Indic digits that Arabic and Persian keyboards type. It reports
@@ -111,12 +125,14 @@ func normalizePIN(pin string) (string, bool) {
 		switch {
 		case r >= '0' && r <= '9':
 			b.WriteRune(r)
-		case r >= '\u0660' && r <= '\u0669':
-			b.WriteByte(byte('0' + r - '\u0660'))
-		case r >= '\u06F0' && r <= '\u06F9':
-			b.WriteByte(byte('0' + r - '\u06F0'))
 		default:
-			return "", false
+			i := slices.IndexFunc(arabicDigits, func(run unicode.Range16) bool {
+				return r >= rune(run.Lo) && r <= rune(run.Hi)
+			})
+			if i < 0 {
+				return "", false
+			}
+			b.WriteByte(byte('0' + r - rune(arabicDigits[i].Lo)))
 		}
 	}
 	return b.String(), b.Len() > 0

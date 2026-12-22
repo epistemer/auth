@@ -15,6 +15,7 @@ import (
 	"github.com/epistemer/auth/internal/secrets"
 	"github.com/epistemer/auth/internal/store"
 	"github.com/epistemer/auth/internal/storepb"
+	"github.com/epistemer/auth/internal/testtext"
 )
 
 const (
@@ -410,12 +411,12 @@ func TestUnknownLoginCode(t *testing.T) {
 
 func TestMaskAndCodes(t *testing.T) {
 	for in, want := range map[string]string{
-		"sara@toyshop.example":  "s•••@toyshop.example",
-		"شيماء@toyshop.example": "ش•••@toyshop.example",
-		"+1 (555) 010-0042":     "•••42",
-		"7":                     "•••",
-		" Sara@ToyShop.example": "S•••@ToyShop.example",
-		"sara@":                 "•••",
+		"sara@toyshop.example":                       "s•••@toyshop.example",
+		testtext.Arabic("sara") + "@toyshop.example": testtext.Arabic("s") + "•••@toyshop.example",
+		"+1 (555) 010-0042":                          "•••42",
+		"7":                                          "•••",
+		" Sara@ToyShop.example":                      "S•••@ToyShop.example",
+		"sara@":                                      "•••",
 	} {
 		ch := ChannelSMS
 		if strings.Contains(in, "@") {

@@ -1,6 +1,7 @@
 package password
 
 import (
+	"github.com/epistemer/auth/internal/testtext"
 	"math"
 	"math/rand/v2"
 	"strings"
@@ -445,7 +446,7 @@ func TestWorstCases(t *testing.T) {
 	inputs := []string{
 		strings.Repeat("a", MaxInput), strings.Repeat("1|7", 341), strings.Repeat("ab", 512),
 		strings.Repeat("password", 128), strings.Repeat("12/12/1990", 102), strings.Repeat("qwerty", 170),
-		strings.Repeat("ش", 512), strings.Repeat("4@1!|70$5+%2", 85),
+		strings.Repeat(testtext.Arabic("s"), 512), strings.Repeat("4@1!|70$5+%2", 85),
 	}
 	for range 50 {
 		b := make([]byte, 100+r.IntN(900))

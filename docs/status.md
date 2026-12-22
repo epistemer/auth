@@ -3,6 +3,21 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22: no Arabic written in the repository
+
+- **Asked by you:** no Arabic letter in the code, and the English written
+  beside one goes with it (2026-12-22).
+- **Landed:** fifteen lines. Tests take their passwords, names and PINs in
+  Arabic letters and digits from `internal/testtext`, which makes them from
+  another text. `normalizePIN` finds the two runs of Arabic digits in Unicode's
+  own tables, where it had their first and last characters written as escapes.
+  It accepts the same digits as before (interface §5.16.6), and `TestPINDigits`
+  now checks every one, and that another script's are refused.
+- **How it got in:** each test that needed text in another script wrote some
+  by hand, and nothing looked for it. neozp's `tools/agents/check` gets that
+  check once every package is clean.
+- No change to the exported API.
+
 ## 2026-12-20: A48 review fixes
 
 - **Review (Gemini 4 Neon (High), 34,098 tokens):** no finding opened a

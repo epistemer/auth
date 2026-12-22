@@ -10,6 +10,7 @@ import (
 
 	"github.com/epistemer/auth/internal/secrets"
 	"github.com/epistemer/auth/internal/storepb"
+	"github.com/epistemer/auth/internal/testtext"
 )
 
 // A42: SignUp finishes a ProveAddress flow by signing in a user who is new
@@ -297,7 +298,7 @@ func TestCheckPIN(t *testing.T) {
 			t.Errorf("%q: %v", weak, err)
 		}
 	}
-	for _, ok := range []string{"258036", "٢٥٨٠٣٦"} {
+	for _, ok := range []string{"258036", testtext.Digits("258036")} {
 		if err := k.CheckPIN(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}

@@ -350,7 +350,7 @@ func TestReason(t *testing.T) {
 	s := approval.New()
 	ctx := context.Background()
 	id := propose(t, c, s, ann)
-	for _, reason := range []string{strings.Repeat("ب", 1001), "bell\a", "\xff", "next\u0085line", "csi\u009b2J"} {
+	for _, reason := range []string{strings.Repeat("é", 1001), "bell\a", "\xff", "next\u0085line", "csi\u009b2J"} {
 		err := inTx(t, c, func(tx pgx.Tx) error { _, err := s.Reject(ctx, tx, id, bob, reason); return err })
 		if !errors.Is(err, approval.ErrReason) {
 			t.Fatalf("Reject(%q) = %v, want ErrReason", reason, err)
@@ -358,7 +358,7 @@ func TestReason(t *testing.T) {
 	}
 	err := inTx(t, c, func(tx pgx.Tx) error {
 		// A line break, a tab and a right-to-left mark are text.
-		_, err := s.Reject(ctx, tx, id, bob, strings.Repeat("ب", 997)+"\n\t\u200f")
+		_, err := s.Reject(ctx, tx, id, bob, strings.Repeat("é", 997)+"\n\t\u200f")
 		return err
 	})
 	if err != nil {

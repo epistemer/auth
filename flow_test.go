@@ -20,6 +20,7 @@ import (
 	"github.com/epistemer/auth/internal/secrets"
 	"github.com/epistemer/auth/internal/store"
 	"github.com/epistemer/auth/internal/storepb"
+	"github.com/epistemer/auth/internal/testtext"
 )
 
 // The tests use a toy shop's users. authtest (M1.6) will replace this kit.
@@ -544,7 +545,7 @@ func TestSignInEndsCarriedSession(t *testing.T) {
 // §7, passwords.
 func TestPasswords(t *testing.T) {
 	k := newKit(t, WithPolicy(allowUnverified))
-	arabic := strings.Repeat("كلمة سر طويلة ", 73)[:1022] + "ab"
+	arabic := strings.Repeat(testtext.Arabic("a long password "), 73)[:1022] + "ab"
 	letters := "the quick brown fox jumps over a lazy dog while seven zebras quietly hum " +
 		"jazz tunes near old harbor walls and purple kites drift above green fields " +
 		"as twelve monks bake rye bread for the long winter fair in town"

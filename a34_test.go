@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/epistemer/cfgx"
 	"github.com/epistemer/errors"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/epistemer/auth/internal/password"
 	"github.com/epistemer/auth/internal/secrets"
+	"github.com/epistemer/auth/internal/testtext"
 )
 
 // Tests of A34–A38 (interface §5.16).
@@ -270,12 +272,12 @@ func TestPINSet(t *testing.T) {
 	if _, err := k.Finish(ctx, f.Token); !errors.Is(err, ErrPINRequired) {
 		t.Fatalf("no PIN: %v", err)
 	}
-	for _, weak := range []string{"111111", "123456", "987654", "12345", "1234567", "12a456", "", "٠١٢٣٤٥"} {
+	for _, weak := range []string{"111111", "123456", "987654", "12345", "1234567", "12a456", "", testtext.Digits("012345")} {
 		if _, err := k.setPIN(t, s, weak); !errors.Is(err, ErrPINWeak) {
 			t.Errorf("%q: %v", weak, err)
 		}
 	}
-	if _, err := k.setPIN(t, s, "٢٥٨٠٣٦"); err != nil { // Arabic-Indic digits
+	if _, err := k.setPIN(t, s, testtext.Digits(testPIN)); err != nil {
 		t.Fatal(err)
 	}
 	st, _ := k.PINState(k.ctx, "u1")
@@ -1277,5 +1279,36 @@ func TestProveAddressThrottled(t *testing.T) {
 	f, _ := k.SignIn(owner, "+201001234567", Cookie())
 	if _, err := k.Prove(owner, f.Token, Password(goodPassword)); errors.Is(err, ErrTooManyAttempts) {
 		t.Fatalf("the user's own sign-in was throttled: %v", err)
+	}
+}
+
+// §5.16.6: the digits of both Arabic runs count as their values, and no other
+// script's do.
+func TestPINDigits(t *testing.T) {
+	if len(arabicDigits) != 2 {
+		t.Fatalf("%d runs of digits in the Arabic block, want 2", len(arabicDigits))
+	}
+	if first := testtext.Digits("0123456789"); !strings.HasPrefix(first, string(rune(arabicDigits[0].Lo))) {
+		t.Errorf("the first run begins with %q, not with the zero of %q", rune(arabicDigits[0].Lo), first)
+	}
+	if extended := rune(arabicDigits[1].Lo); !unicode.Is(unicode.Arabic, extended) || unicode.IsDigit(extended-1) {
+		t.Errorf("the second run begins with %q, not with the zero of the Extended digits", extended)
+	}
+	for _, run := range arabicDigits {
+		if run.Stride != 1 || run.Hi-run.Lo != 9 {
+			t.Errorf("%+v isn't ten digits in a row", run)
+		}
+		var typed strings.Builder
+		for r := rune(run.Lo); r <= rune(run.Hi); r++ {
+			typed.WriteRune(r)
+		}
+		if got, ok := normalizePIN(typed.String()); !ok || got != "0123456789" {
+			t.Errorf("%q = %q, %v", typed.String(), got, ok)
+		}
+	}
+	for _, r := range []rune{'a', rune(unicode.Nko.R16[0].Lo), rune(unicode.Arabic.R16[0].Lo)} {
+		if got, ok := normalizePIN("1" + string(r)); ok {
+			t.Errorf("%q counts as %q", r, got)
+		}
 	}
 }

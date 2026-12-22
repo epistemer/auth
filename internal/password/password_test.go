@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/epistemer/auth/internal/testtext"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -31,8 +32,8 @@ func TestHashAndVerify(t *testing.T) {
 	for _, pw := range []string{
 		"correct horse battery staple",
 		"  leading and trailing  ",
-		strings.Repeat("كلمة سر طويلة ", 73)[:1022] + "ab", // 1024 bytes of Arabic
-		strings.Repeat("a b", 341) + "c",                   // 1024 bytes, spaces and letters
+		strings.Repeat(testtext.Arabic("a long password "), 73)[:1022] + "ab", // 1024 bytes of Arabic
+		strings.Repeat("a b", 341) + "c",                                      // 1024 bytes, spaces and letters
 	} {
 		phc, err := h.Hash(ctx, pw)
 		if err != nil {
@@ -280,7 +281,7 @@ func TestCheck(t *testing.T) {
 		{"correct horse battery staple", OK},
 		{"ali-is-short-for-something", OK}, // "ali" is under four characters
 		{"qwerty is part of this one", OK}, // a pattern inside a longer password
-		{"كلمة سر طويلة جدا", OK},
+		{testtext.Arabic("a rather long password"), OK},
 		{"vR7#kq2!Lm9@", OK},
 		// Over 100 characters, a unit repeated whole: cutting at 100
 		// would chop the second copy and price it as random.

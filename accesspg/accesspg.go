@@ -53,7 +53,10 @@ import (
 var Schema string
 
 // Querier is what a method runs on: the app's pgx.Tx, or a *pgxpool.Pool or
-// *pgx.Conn for a statement on its own.
+// *pgx.Conn for a statement on its own. A write of several statements opens
+// its own transaction on a Querier that has Begin(ctx) (pgx.Tx, error); a
+// wrapper that has neither that nor pgx.Tx's methods runs them unlocked,
+// one by one, so wrap a transaction or keep Begin.
 type Querier interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
@@ -80,10 +83,40 @@ type Option func(*Access)
 // access.WithOwner does.
 func WithOwner(o access.Owner) Option { return func(ac *Access) { ac.owner = o } }
 
+// LastMember is the app's own rule for root's last member, given to
+// WithLastMember. Leave from root and RemoveUser call it when u is root's
+// last member, and only then: on their Querier and in their transaction,
+// with root's row written as for any removal from root, before anything
+// changes. leaving lists the groups u is about to leave: root alone for
+// Leave, every group u is in for RemoveUser. Judge the rule as it will be
+// once u is out of those groups. A nil answer lets u go, leaving root
+// empty; an error refuses, the method returns it unchanged, and nothing
+// changes. To refuse as root's own rule does, return auth.ErrForbidden
+// wrapping a reason.
+type LastMember func(ctx context.Context, q Querier, u auth.UserID, leaving []access.GroupID) error
+
+// WithLastMember is for an app that keeps somebody in charge by a rule of
+// its own, checked in the same transaction (A49). Its check then decides
+// whether root's last member may leave root or be removed, in place of the
+// built-in refusal. Without it, root keeps its last member.
+//
+// The check is asked about root's last member only. Any other change that
+// could break the app's rule (a member leaving another group, a withdrawn
+// grant, a deleted group, root's other members being disabled by the app)
+// is the app's to check on its own path. Root's lock orders removals from
+// root and joins to it, nothing else, so to keep a rule across groups under
+// concurrency the app runs those changes in SERIALIZABLE transactions, or
+// takes its own lock in one order before every accesspg write, passing its
+// pgx.Tx (not the pool), and never inside the check.
+func WithLastMember(check LastMember) Option {
+	return func(ac *Access) { ac.lastMember = check }
+}
+
 // Access is the package's entry point. It is safe for concurrent use.
 type Access struct {
-	pool  *pgxpool.Pool
-	owner access.Owner
+	pool       *pgxpool.Pool
+	owner      access.Owner
+	lastMember LastMember
 }
 
 // New returns an Access whose requirements (Can, CanOn) read through pool.
@@ -438,6 +471,14 @@ func (ac *Access) Join(ctx context.Context, q Querier, u auth.UserID, id access.
 		return errBadUser
 	}
 	return write(ctx, q, func(q Querier) error {
+		if id == access.Root {
+			// Write root's row as a removal from root does, so that a
+			// removal racing this join counts the new member once it
+			// commits, rather than missing it and deleting it after.
+			if err := lockRoot(ctx, q); err != nil {
+				return err
+			}
+		}
 		if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
 			return orNoGroup(err)
 		}
@@ -446,7 +487,8 @@ func (ac *Access) Join(ctx context.Context, q Querier, u auth.UserID, id access.
 	})
 }
 
-// Leave takes a user out of a group; root's last member can't leave.
+// Leave takes a user out of a group; root's last member can't leave, unless
+// the app's WithLastMember check lets them.
 func (ac *Access) Leave(ctx context.Context, q Querier, u auth.UserID, id access.GroupID) error {
 	return write(ctx, q, func(q Querier) error {
 		if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
@@ -456,7 +498,7 @@ func (ac *Access) Leave(ctx context.Context, q Querier, u auth.UserID, id access
 			return nil // no such member
 		}
 		if id == access.Root {
-			if err := ac.keepARoot(ctx, q, u); err != nil {
+			if err := ac.keepARoot(ctx, q, u, false); err != nil {
 				return err
 			}
 		}
@@ -465,9 +507,11 @@ func (ac *Access) Leave(ctx context.Context, q Querier, u auth.UserID, id access
 	})
 }
 
-// keepARoot refuses to take u out of root when u is its last member. It
-// holds root's lock until q's transaction ends.
-func (ac *Access) keepARoot(ctx context.Context, q Querier, u auth.UserID) error {
+// keepARoot refuses to take u out of root when u is its last member, or
+// asks the app's WithLastMember check then; everyGroup says u leaves every
+// group (RemoveUser), not root alone (Leave). It holds root's lock until q's
+// transaction ends, the check included.
+func (ac *Access) keepARoot(ctx context.Context, q Querier, u auth.UserID, everyGroup bool) error {
 	if err := lockRoot(ctx, q); err != nil {
 		return err
 	}
@@ -478,20 +522,38 @@ func (ac *Access) keepARoot(ctx context.Context, q Querier, u auth.UserID) error
 	if err != nil {
 		return err
 	}
-	if member && members == 1 {
-		return auth.ErrForbidden.Wrap(errLastRoot)
+	if !member || members != 1 {
+		return nil
 	}
-	return nil
+	if ac.lastMember != nil {
+		leaving := []access.GroupID{access.Root}
+		if everyGroup {
+			rows, err := q.Query(ctx, "select group_id from auth_access_members where user_id = $1 order by group_id", string(u))
+			if err != nil {
+				return err
+			}
+			if leaving, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (access.GroupID, error) {
+				var id string
+				err := r.Scan(&id)
+				return access.GroupID(id), err
+			}); err != nil {
+				return err
+			}
+		}
+		return ac.lastMember(ctx, q, u, leaving)
+	}
+	return auth.ErrForbidden.Wrap(errLastRoot)
 }
 
 // RemoveUser takes a user out of every group, as one change: if they are
-// root's last member, nothing changes. Call it before auth's DeleteUser.
+// root's last member, nothing changes, unless the app's WithLastMember
+// check lets them go. Call it before auth's DeleteUser.
 func (ac *Access) RemoveUser(ctx context.Context, q Querier, u auth.UserID) error {
 	if u == "" || !storable(string(u)) {
 		return nil
 	}
 	return write(ctx, q, func(q Querier) error {
-		if err := ac.keepARoot(ctx, q, u); err != nil {
+		if err := ac.keepARoot(ctx, q, u, true); err != nil {
 			return err
 		}
 		_, err := q.Exec(ctx, "delete from auth_access_members where user_id = $1", string(u))

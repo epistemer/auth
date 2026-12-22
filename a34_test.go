@@ -1288,7 +1288,16 @@ func TestPINDigits(t *testing.T) {
 	if len(arabicDigits) != 2 {
 		t.Fatalf("%d runs of digits in the Arabic block, want 2", len(arabicDigits))
 	}
+	if first := testtext.Digits("0123456789"); !strings.HasPrefix(first, string(rune(arabicDigits[0].Lo))) {
+		t.Errorf("the first run begins with %q, not with the zero of %q", rune(arabicDigits[0].Lo), first)
+	}
+	if extended := rune(arabicDigits[1].Lo); !unicode.Is(unicode.Arabic, extended) || unicode.IsDigit(extended-1) {
+		t.Errorf("the second run begins with %q, not with the zero of the Extended digits", extended)
+	}
 	for _, run := range arabicDigits {
+		if run.Stride != 1 || run.Hi-run.Lo != 9 {
+			t.Errorf("%+v isn't ten digits in a row", run)
+		}
 		var typed strings.Builder
 		for r := rune(run.Lo); r <= rune(run.Hi); r++ {
 			typed.WriteRune(r)

@@ -5,24 +5,34 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 )
 
 func TestArabic(t *testing.T) {
 	if Arabic("order") != Arabic("Order") || Arabic("order") == Arabic("label") {
 		t.Error("a text must give one result, and another text another")
 	}
-	for _, r := range Arabic("the quick brown fox jumps over the lazy dog") {
-		if r != ' ' && !unicode.Is(unicode.Arabic, r) {
-			t.Errorf("%q isn't an Arabic letter", r)
+	const alphabet = "abcdefghijklmnopqrstuvwxyz"
+	seen := map[rune]bool{}
+	for _, r := range Arabic(alphabet) {
+		if !unicode.Is(unicode.Arabic, r) || !unicode.IsLetter(r) || utf8.RuneLen(r) != 2 || seen[r] {
+			t.Errorf("%q isn't an Arabic letter of its own, two bytes long", r)
 		}
+		seen[r] = true
+	}
+	if len(seen) != len(alphabet) {
+		t.Errorf("%d letters, want %d", len(seen), len(alphabet))
 	}
 	for in, want := range map[string]string{
-		"%s":        "%s",
-		"%[2]d":     "%[2]d",
-		"%-5.2f":    "%-5.2f",
-		"100%% off": "100%% " + Arabic("off"),
-		"50% off":   "50% " + Arabic("off"),
-		"%s by %d":  "%s " + Arabic("by") + " %d",
+		"%s":             "%s",
+		"%[2]d":          "%[2]d",
+		"%-5.2f":         "%-5.2f",
+		"%*d":            "%*d",
+		"%[3]*.[2]*[1]f": "%[3]*.[2]*[1]f",
+		"100%% off":      "100%% " + Arabic("off"),
+		"50% off":        "50% " + Arabic("off"),
+		"%s by %d":       "%s " + Arabic("by") + " %d",
+		"café 7":         Arabic("caf") + "é 7",
 	} {
 		if got := Arabic(in); got != want {
 			t.Errorf("Arabic(%q) = %q, want %q", in, got, want)
@@ -34,16 +44,20 @@ func TestArabic(t *testing.T) {
 }
 
 func TestDigits(t *testing.T) {
-	got := Digits("no 1234567890")
-	if !strings.HasPrefix(got, "no ") || len([]rune(got)) != len("no 1234567890") {
+	got, ok := strings.CutPrefix(Digits("no 0123456789"), "no ")
+	if !ok || utf8.RuneCountInString(got) != 10 {
 		t.Fatalf("Digits = %q", got)
 	}
-	for i, r := range strings.TrimPrefix(got, "no ") {
-		if !unicode.IsDigit(r) || r < unicode.MaxASCII {
-			t.Errorf("character %d is %q, not an Arabic-Indic digit", i, r)
-		}
+	// The ten digits of a script stand in order from its zero.
+	zero, _ := utf8.DecodeRuneInString(got)
+	if zero < rune(unicode.Arabic.R16[0].Lo) || zero >= rune(unicode.Syriac.R16[0].Lo) || unicode.IsDigit(zero-1) {
+		t.Errorf("%q isn't the zero of the Arabic-Indic digits", zero)
 	}
-	if unicode.IsLetter(digits[0]) || digits[9]-digits[0] != 9 {
-		t.Errorf("digits = %q", string(digits))
+	want := zero
+	for _, r := range got {
+		if r != want || !unicode.IsDigit(r) {
+			t.Errorf("%q stands where %q should", r, want)
+		}
+		want++
 	}
 }

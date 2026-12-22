@@ -12,7 +12,7 @@ CHANGELOG.md. The source is `https://github.com/epistemer/auth`; docs/interface.
 full contract, §6 its examples, and `examples/shop` a whole app with an
 end-to-end test. Load the `cfgx` and `errors` skills too.
 
-Release tags this skill is written for: `v0.10.0`, `accesspg/v0.2.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.4.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
+Release tags this skill is written for: `v0.10.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.4.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
 
 ## The model
 
@@ -405,9 +405,8 @@ ac.Join(ctx, adminID, access.Root) // root holds every declared permission
   `accesspg/v0.2.0`) is the `Access` as
   `handlers/authguard` asks for it: `Can(p)` and `Check(ctx, id, p)` through
   the pool. Pass it to `authguard.New`; a zero `Pooled` panics.
-- **The app's own rule for root's last member** (`accesspg`, A49, on main
-  for `accesspg/v0.3.0`, not yet tagged): when the app keeps somebody in
-  charge by a rule of its own, pass `accesspg.WithLastMember(func(ctx,
+- **The app's own rule for root's last member** (`accesspg/v0.3.0`, A49):
+  when the app keeps somebody in charge by a rule of its own, pass `accesspg.WithLastMember(func(ctx,
   q accesspg.Querier, u auth.UserID, leaving []access.GroupID) error { ... })`
   to `New`. `Leave` from root and `RemoveUser` call it only for root's last
   member, on their `q` and transaction, before anything changes; `leaving`

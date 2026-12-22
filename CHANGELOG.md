@@ -6,18 +6,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [accesspg/v0.3.0] - 2026-12-22
+
+Amendment A49.
+
 ### Added
 - `accesspg`: `WithLastMember(check)` and the type `LastMember` (A49). An app
   with its own rule for who stays in charge decides whether root's last
   member may leave root or be removed; its check runs in the same
   transaction, in place of the refusal, and is told which groups the member
-  leaves, sorted by bytes. Without it nothing changes. For `accesspg/v0.3.0`.
+  leaves, sorted by bytes. Without it nothing changes.
 
 ### Fixed
 - `accesspg`: a `Join` to root now writes root's row, as a removal from
   root does, so a `Leave` or `RemoveUser` racing it waits and counts the
-  new member instead of deleting it once the join commits. For
-  `accesspg/v0.3.0`.
+  new member instead of deleting it once the join commits.
 
 ## [accesspg/v0.2.0] - 2026-12-20
 

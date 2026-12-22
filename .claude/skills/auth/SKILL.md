@@ -408,12 +408,18 @@ ac.Join(ctx, adminID, access.Root) // root holds every declared permission
 - **The app's own rule for root's last member** (`accesspg`, A49, on main
   for `accesspg/v0.2.0`, not yet tagged): when the app keeps somebody in
   charge by a rule of its own, pass `accesspg.WithLastMember(func(ctx,
-  q accesspg.Querier, u auth.UserID) error { ... })` to `New`. `Leave` from
-  root and `RemoveUser` call it only for root's last member, on their `q`
-  and transaction, before anything changes; `nil` lets them go (root may be
-  left empty), an error refuses and comes back unchanged. Check your rule
-  on `q`, and return `auth.ErrForbidden` wrapping a reason to refuse. Don't
-  delete `auth_access_members` rows yourself to get around root's rule.
+  q accesspg.Querier, u auth.UserID, leaving []access.GroupID) error { ... })`
+  to `New`. `Leave` from root and `RemoveUser` call it only for root's last
+  member, on their `q` and transaction, before anything changes; `leaving`
+  is root alone for `Leave` and all of u's groups for `RemoveUser`, so judge
+  your rule as it will be once u is out of them. `nil` lets them go (root
+  may be left empty), an error refuses and comes back unchanged. Return
+  `auth.ErrForbidden` wrapping a reason to refuse. It is asked about root's
+  last member only: check your rule yourself on every other path (leaving
+  another group, a withdrawn grant, disabling a user), and keep it under
+  concurrency with `SERIALIZABLE` or your own lock taken before the
+  `accesspg` call on your `pgx.Tx`, never inside the check. Don't delete
+  `auth_access_members` rows yourself to get around root's rule.
 
 ## Errors
 

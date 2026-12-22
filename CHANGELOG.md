@@ -13,8 +13,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `accesspg`: `WithLastMember(check)` and the type `LastMember` (A49). An app
   with its own rule for who stays in charge decides whether root's last
   member may leave root or be removed; its check runs in the same
-  transaction, in place of the refusal. Without it nothing changes. For
-  `accesspg/v0.2.0`.
+  transaction, in place of the refusal, and is told which groups the member
+  leaves. Without it nothing changes. For `accesspg/v0.2.0`.
+
+### Fixed
+- `accesspg`: a `Join` to root now writes root's row, as a removal from
+  root does, so a `Leave` or `RemoveUser` racing it waits and counts the
+  new member instead of deleting it once the join commits.
 
 ## [v0.10.0] - 2026-12-16
 

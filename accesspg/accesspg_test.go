@@ -769,21 +769,29 @@ func TestReadsInAReadOnlyTransaction(t *testing.T) {
 // A49: an app with its own rule for who stays in charge lets root's last
 // member go through WithLastMember, in the same transaction.
 func TestWithLastMember(t *testing.T) {
-	var calls []auth.UserID
-	var sawOwn bool
+	type call struct {
+		u       auth.UserID
+		leaving []access.GroupID
+	}
+	var calls []call
 	errNoManager := auth.ErrForbidden.Wrap(errors.New("nobody else can manage the staff"))
 	managers := access.GroupID("")
-	check := func(ctx context.Context, q accesspg.Querier, u auth.UserID) error {
-		calls = append(calls, u)
-		// The app's rule: somebody else is in its managers group. It runs
-		// on the caller's Querier, so it sees that transaction's changes.
-		var others int
-		if err := q.QueryRow(ctx, `select count(*) from auth_access_members
-			where group_id = $1 and user_id <> $2`, string(managers), string(u)).Scan(&others); err != nil {
+	check := func(ctx context.Context, q accesspg.Querier, u auth.UserID, leaving []access.GroupID) error {
+		calls = append(calls, call{u, leaving})
+		if _, ok := q.(pgx.Tx); !ok {
+			t.Errorf("the check ran outside a transaction: %T", q)
+		}
+		// The app's rule: somebody stays in its managers group once u is
+		// out of the groups u leaves. It runs on the caller's Querier, so it
+		// sees that transaction's changes.
+		var left int
+		err := q.QueryRow(ctx, `select count(*) from auth_access_members
+			where group_id = $1 and (user_id <> $2 or not ($1 = any($3::text[])))`,
+			string(managers), string(u), leaving).Scan(&left)
+		if err != nil {
 			return err
 		}
-		sawOwn = true
-		if others == 0 {
+		if left == 0 {
 			return errNoManager
 		}
 		return nil
@@ -794,10 +802,29 @@ func TestWithLastMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	managers = g.ID
-	for _, j := range [][2]string{{"u1", string(access.Root)}, {"u2", string(access.Root)}, {"u1", string(g.ID)}} {
-		if err := ac.Join(bg, p, auth.UserID(j[0]), access.GroupID(j[1])); err != nil {
+	for _, j := range []struct {
+		u  auth.UserID
+		id access.GroupID
+	}{{"u1", access.Root}, {"u2", access.Root}, {"u1", g.ID}} {
+		if err := ac.Join(bg, p, j.u, j.id); err != nil {
 			t.Fatal(err)
 		}
+	}
+	members := func(id access.GroupID) []auth.UserID {
+		t.Helper()
+		m, err := ac.Members(bg, p, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	groupsOf := func(u auth.UserID) []access.Group {
+		t.Helper()
+		gs, err := ac.GroupsOf(bg, p, u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gs
 	}
 
 	// Not root's last member: the check isn't asked.
@@ -808,56 +835,61 @@ func TestWithLastMember(t *testing.T) {
 		t.Errorf("the check was asked for a member who wasn't the last: %v", calls)
 	}
 
-	// Last member, nobody else in charge: the app's refusal, unchanged,
-	// and nothing changes; the transaction stays usable.
+	// u1 is root's last member and the only manager. Leaving root alone
+	// keeps u1 a manager, so the app lets it; RemoveUser would leave no
+	// manager, so the app refuses, and nothing changes.
 	err = tx(t, p, func(x pgx.Tx) error {
-		if err := ac.Leave(bg, x, "u1", access.Root); !errors.Is(err, errNoManager) {
-			t.Errorf("Leave without another manager: %v", err)
-		}
 		if err := ac.RemoveUser(bg, x, "u1"); !errors.Is(err, errNoManager) {
-			t.Errorf("RemoveUser without another manager: %v", err)
+			t.Errorf("RemoveUser of the only manager: %v", err)
 		}
-		_, err := ac.CreateGroup(bg, x, "After the refusals")
+		_, err := ac.CreateGroup(bg, x, "After the refusal")
 		return err
 	})
 	if err != nil {
-		t.Fatalf("the transaction after the app's refusals: %v", err)
+		t.Fatalf("the transaction after the app's refusal: %v", err)
 	}
-	if m, _ := ac.Members(bg, p, access.Root); len(m) != 1 || m[0] != "u1" {
-		t.Errorf("root after the refusals: %v", m)
+	if m := members(access.Root); len(m) != 1 || m[0] != "u1" {
+		t.Errorf("root after the refusal: %v", m)
 	}
-	if !sawOwn || len(calls) != 2 || calls[0] != "u1" || calls[1] != "u1" {
-		t.Errorf("the check's calls: %v", calls)
+	if len(calls) != 1 || calls[0].u != "u1" || !slices.Equal(calls[0].leaving, sorted(access.Root, g.ID)) {
+		t.Errorf("RemoveUser's call: %+v", calls)
+	}
+	if err := ac.Leave(bg, p, "u1", access.Root); err != nil {
+		t.Fatalf("root's last member, still a manager, leaving root: %v", err)
+	}
+	if len(calls) != 2 || !slices.Equal(calls[1].leaving, []access.GroupID{access.Root}) {
+		t.Errorf("Leave's call: %+v", calls)
+	}
+	if m := members(access.Root); len(m) != 0 {
+		t.Errorf("root after its last member left: %v", m)
+	}
+	if gs := groupsOf("u1"); len(gs) != 1 || gs[0].ID != g.ID {
+		t.Errorf("u1 left more than root: %v", gs)
 	}
 
-	// Somebody else becomes a manager in the same transaction: the check
-	// sees it, and root's last member leaves, so root is empty.
+	// Back in root, with another manager joined in the same transaction:
+	// RemoveUser, given the transaction, sees it and takes u1 out of every
+	// group. Given the pool, it opens its own (the check asserts it).
+	if err := ac.Join(bg, p, "u1", access.Root); err != nil {
+		t.Fatal(err)
+	}
 	err = tx(t, p, func(x pgx.Tx) error {
 		if err := ac.Join(bg, x, "u3", g.ID); err != nil {
 			return err
 		}
-		return ac.Leave(bg, x, "u1", access.Root)
+		return ac.RemoveUser(bg, x, "u1")
 	})
 	if err != nil {
-		t.Fatalf("root's last member leaving with another manager: %v", err)
-	}
-	if m, _ := ac.Members(bg, p, access.Root); len(m) != 0 {
-		t.Errorf("root after its last member left: %v", m)
-	}
-	if gs, _ := ac.GroupsOf(bg, p, "u1"); len(gs) != 1 || gs[0].ID != g.ID {
-		t.Errorf("u1 left more than root: %v", gs)
-	}
-
-	// RemoveUser of root's last member, with another manager: gone from
-	// every group. Given the pool, it runs in a transaction of its own.
-	if err := ac.Join(bg, p, "u1", access.Root); err != nil {
-		t.Fatal(err)
-	}
-	if err := ac.RemoveUser(bg, p, "u1"); err != nil {
 		t.Fatalf("RemoveUser of root's last member with another manager: %v", err)
 	}
-	if gs, _ := ac.GroupsOf(bg, p, "u1"); len(gs) != 0 {
+	if gs := groupsOf("u1"); len(gs) != 0 {
 		t.Errorf("after RemoveUser: %v", gs)
+	}
+	if err := ac.Join(bg, p, "u4", access.Root); err != nil {
+		t.Fatal(err)
+	}
+	if err := ac.RemoveUser(bg, p, "u4"); err != nil {
+		t.Fatalf("RemoveUser on the pool: %v", err)
 	}
 
 	// Root stays root: still not deleted or renamed.
@@ -868,6 +900,56 @@ func TestWithLastMember(t *testing.T) {
 		if !errors.Is(err, auth.ErrForbidden) {
 			t.Errorf("root changed with WithLastMember: %v", err)
 		}
+	}
+}
+
+func sorted(ids ...access.GroupID) []access.GroupID {
+	slices.Sort(ids)
+	return ids
+}
+
+// A join to root writes root's row, so a removal from root racing it waits
+// and then counts the new member: here as root's last member, so the
+// check is asked, instead of finding root empty and deleting the row after
+// the join commits.
+func TestJoinRootRacesLeave(t *testing.T) {
+	asked := make(chan auth.UserID, 1)
+	check := func(ctx context.Context, q accesspg.Querier, u auth.UserID, leaving []access.GroupID) error {
+		asked <- u
+		return auth.ErrForbidden.Wrap(errors.New("stay"))
+	}
+	ac, p := newAccess(t, accesspg.WithLastMember(check))
+	join, err := p.Begin(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer join.Rollback(bg)
+	if err := ac.Join(bg, join, "u1", access.Root); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- ac.Leave(bg, p, "u1", access.Root) }()
+	select {
+	case err := <-done:
+		t.Fatalf("Leave didn't wait for the join to root: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := join.Commit(bg); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, auth.ErrForbidden) {
+		t.Errorf("Leave after the join committed: %v", err)
+	}
+	select {
+	case u := <-asked:
+		if u != "u1" {
+			t.Errorf("asked about %s", u)
+		}
+	default:
+		t.Error("the check wasn't asked about root's last member")
+	}
+	if m, err := ac.Members(bg, p, access.Root); err != nil || len(m) != 1 {
+		t.Errorf("root after the race: %v, %v", m, err)
 	}
 }
 

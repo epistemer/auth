@@ -375,7 +375,8 @@ ac.Join(ctx, adminID, access.Root) // root holds every declared permission
 - Declare at package level; each is the i18n key `permission.<key>`. Keys
   are permanent: `ac.Stale` lists granted keys no longer declared.
 - Routes use `ac.Can(p)` inside `Require`; code uses `ac.Check(ctx, id, p)`.
-- `root` can't be deleted or renamed and keeps its last member.
+- `root` can't be deleted or renamed and keeps its last member (in
+  `accesspg`, unless the app passes `WithLastMember`, below).
 - **A permission about one thing** (v0.5.0, A31): `TalkEdit =
   access.ScopedPermission("talk.edit", "Edit one's own talks", "talk")`, and
   `access.New(db, access.WithOwner(func(ctx context.Context, kind, id string)
@@ -404,6 +405,15 @@ ac.Join(ctx, adminID, access.Root) // root holds every declared permission
   for `accesspg/v0.2.0`, not yet tagged) is the `Access` as
   `handlers/authguard` asks for it: `Can(p)` and `Check(ctx, id, p)` through
   the pool. Pass it to `authguard.New`; a zero `Pooled` panics.
+- **The app's own rule for root's last member** (`accesspg`, A49, on main
+  for `accesspg/v0.2.0`, not yet tagged): when the app keeps somebody in
+  charge by a rule of its own, pass `accesspg.WithLastMember(func(ctx,
+  q accesspg.Querier, u auth.UserID) error { ... })` to `New`. `Leave` from
+  root and `RemoveUser` call it only for root's last member, on their `q`
+  and transaction, before anything changes; `nil` lets them go (root may be
+  left empty), an error refuses and comes back unchanged. Check your rule
+  on `q`, and return `auth.ErrForbidden` wrapping a reason to refuse. Don't
+  delete `auth_access_members` rows yourself to get around root's rule.
 
 ## Errors
 

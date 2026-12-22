@@ -1089,6 +1089,11 @@ type Querier interface {
 type Option func(*Access)
 func WithOwner(o access.Owner) Option
 
+// A49: the app's own rule for root's last member, asked in place of the
+// refusal, on the method's Querier, with root's row locked.
+type LastMember func(ctx context.Context, q Querier, u auth.UserID) error
+func WithLastMember(check LastMember) Option
+
 func New(ctx context.Context, pool *pgxpool.Pool, opts ...Option) (*Access, error)
 
 func (ac *Access) Can(p *access.Perm) auth.Requirement // reads through the pool
@@ -1422,7 +1427,8 @@ the OIDC section add their own.
 3. `Can(p)` needs a session, the level `p` declares, and the permission. It
    returns `ErrNoSession`, `ErrNotVerified` or `ErrForbidden`.
 4. `root` holds every declared permission. It can't be deleted or renamed,
-   and its last member can't leave or be removed by `RemoveUser`.
+   and its last member can't leave or be removed by `RemoveUser`, unless an
+   `accesspg` app passed `WithLastMember` (rule 15, A49).
 5. A grant whose key is no longer declared is ignored by checks, listed by
    `Stale` and never deleted by the package.
 6. `Require` answers `ErrNoSession` with 401 and the others with 403, through
@@ -1466,6 +1472,15 @@ the OIDC section add their own.
    holds a key share of its row, so a concurrent `DeleteGroup` waits for it,
    or the write finds no group; it never fails on the foreign key. Reads take
    no lock and run in a read-only transaction.
+15. *(A49)* An `accesspg` app that keeps somebody in charge by a rule of its
+   own passes `WithLastMember(check)`. When the user `Leave` takes out of
+   root, or `RemoveUser` takes out of every group, is root's last member,
+   the method calls `check(ctx, q, u)` on its own `Querier` and transaction,
+   with root's row written as rule 13 says, before anything changes, in
+   place of the refusal. `nil` lets the user go and root may be left empty;
+   an error refuses, is returned unchanged, and nothing changes. The check
+   isn't asked for any other member. Root still can't be deleted or renamed.
+   A nil check is no option. `auth/access` in bbolt is unchanged.
 
 ### 5.11 Events
 
@@ -2411,3 +2426,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A46 | 2026-12-16 | §4.13 | `apikey`: `CreateFor` takes declared permissions; `Key.Grants(p)` and `Key.Perms()` read scopes back as the declared handles. `Create` and `Allows` with keys are deprecated. A stored key's scopes stay keys, since a key can outlive the code that declared a scope; `Perms` leaves out a scope no longer declared. Decided by epistemer on 2026-12-16 |
 | A47 | 2026-12-16 | §4.7 | `access.Search(ctx, tr, q)`: find declared permissions by key or text in the request's locale, as handlers' `Table.Search` finds routes, for an admin picking what to grant. Decided by epistemer on 2026-12-16 |
 | A48 | 2026-12-19 | §4.16 | `accesspg`: `(*Access).Pooled()` returns a `Pooled` with `Can` and `Check(ctx, id, p)` reading through the pool, the two methods `handlers/authguard` asks of a permission store, so an app that keeps its groups in PostgreSQL can guard routes and API keys with authguard. Asked for by zaynpay, whose groups are in accesspg (its R0 postmortem, finding 7). Additive, under neozp D19 |
+| A49 | 2026-12-22 | §4.16, §5.10.4, §5.10.15 | `accesspg`: `WithLastMember(check)`, an `Option` of `New`, and its type `LastMember`. An app that keeps somebody in charge by its own rule (at least one active person who can manage the staff, in any group) checks it in the same transaction; with the option, that check decides whether root's last member may leave root or be removed, in place of the built-in refusal, so an app can move everybody out of root once its own rule holds. Without it nothing changes. Changes invariant 4 for apps that pass the option, so decided by epistemer (2026-12-22, option 1 of auth#58). Asked for by an app whose first owner couldn't leave root after others managed the staff. Additive |

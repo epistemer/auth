@@ -40,6 +40,9 @@ and rules as `auth/access` over three tables in the app's database.
   byte, not UTF-8) is answered before any statement that would fail, because
   a failed statement aborts the caller's transaction. The app decides whether
   to roll back.
+- **Root keeps a member, unless the app says otherwise (A49).** An app
+  with its own rule for who stays in charge passes `WithLastMember`, and its
+  check, run in the same transaction, decides for root's last member.
 - **Root keeps a member under concurrency.** A removal from root writes
   root's row first, then counts. Under read committed a second removal waits
   and then counts what the first left; under repeatable read it fails with a

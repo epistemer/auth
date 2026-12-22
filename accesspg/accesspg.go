@@ -80,10 +80,28 @@ type Option func(*Access)
 // access.WithOwner does.
 func WithOwner(o access.Owner) Option { return func(ac *Access) { ac.owner = o } }
 
+// LastMember is the app's own rule for root's last member, given to
+// WithLastMember. Leave from root and RemoveUser call it, on their Querier
+// and in their transaction, when u is root's last member, before anything
+// changes and with root's row locked. A nil answer lets u go, leaving root
+// empty; an error refuses, and the method returns it unchanged. To refuse
+// as root's own rule does, return auth.ErrForbidden wrapping a reason.
+type LastMember func(ctx context.Context, q Querier, u auth.UserID) error
+
+// WithLastMember is for an app that keeps somebody in charge by a rule of
+// its own, such as "at least one active person can manage the staff, in
+// any group", and checks it in the same transaction (A49). Its check then
+// decides whether root's last member may leave root or be removed, in place
+// of the built-in refusal. Without it, root keeps its last member.
+func WithLastMember(check LastMember) Option {
+	return func(ac *Access) { ac.lastMember = check }
+}
+
 // Access is the package's entry point. It is safe for concurrent use.
 type Access struct {
-	pool  *pgxpool.Pool
-	owner access.Owner
+	pool       *pgxpool.Pool
+	owner      access.Owner
+	lastMember LastMember
 }
 
 // New returns an Access whose requirements (Can, CanOn) read through pool.
@@ -446,7 +464,8 @@ func (ac *Access) Join(ctx context.Context, q Querier, u auth.UserID, id access.
 	})
 }
 
-// Leave takes a user out of a group; root's last member can't leave.
+// Leave takes a user out of a group; root's last member can't leave, unless
+// the app's WithLastMember check lets them.
 func (ac *Access) Leave(ctx context.Context, q Querier, u auth.UserID, id access.GroupID) error {
 	return write(ctx, q, func(q Querier) error {
 		if ok, err := lockGroup(ctx, q, id); err != nil || !ok {
@@ -465,8 +484,9 @@ func (ac *Access) Leave(ctx context.Context, q Querier, u auth.UserID, id access
 	})
 }
 
-// keepARoot refuses to take u out of root when u is its last member. It
-// holds root's lock until q's transaction ends.
+// keepARoot refuses to take u out of root when u is its last member, or
+// asks the app's WithLastMember check then. It holds root's lock until q's
+// transaction ends, the check included.
 func (ac *Access) keepARoot(ctx context.Context, q Querier, u auth.UserID) error {
 	if err := lockRoot(ctx, q); err != nil {
 		return err
@@ -478,14 +498,18 @@ func (ac *Access) keepARoot(ctx context.Context, q Querier, u auth.UserID) error
 	if err != nil {
 		return err
 	}
-	if member && members == 1 {
-		return auth.ErrForbidden.Wrap(errLastRoot)
+	if !member || members != 1 {
+		return nil
 	}
-	return nil
+	if ac.lastMember != nil {
+		return ac.lastMember(ctx, q, u)
+	}
+	return auth.ErrForbidden.Wrap(errLastRoot)
 }
 
 // RemoveUser takes a user out of every group, as one change: if they are
-// root's last member, nothing changes. Call it before auth's DeleteUser.
+// root's last member, nothing changes, unless the app's WithLastMember
+// check lets them go. Call it before auth's DeleteUser.
 func (ac *Access) RemoveUser(ctx context.Context, q Querier, u auth.UserID) error {
 	if u == "" || !storable(string(u)) {
 		return nil

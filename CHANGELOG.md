@@ -10,6 +10,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `accesspg`: `(*Access).Pooled()`, with `Can` and `Check(ctx, id, p)`
   through the pool, so `handlers/authguard` can check permissions held in
   PostgreSQL (A48). For `accesspg/v0.2.0`.
+- `accesspg`: `WithLastMember(check)` and the type `LastMember` (A49). An app
+  with its own rule for who stays in charge decides whether root's last
+  member may leave root or be removed; its check runs in the same
+  transaction, in place of the refusal. Without it nothing changes. For
+  `accesspg/v0.2.0`.
 
 ## [v0.10.0] - 2026-12-16
 

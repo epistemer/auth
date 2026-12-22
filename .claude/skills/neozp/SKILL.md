@@ -35,6 +35,15 @@ not in code-reviews."
   - errors: the declared error values with `errors.Is`, never message text;
   - enums and states: sqlc's or the package's constants of a named type,
     never `state == "open"`.
+- A constant needs a **type of its own**. `const AisleTools = "tools"` is a
+  string with a name: every field and parameter that takes it takes any other
+  text too. Give it a type, and give the fields and parameters that type.
+- Text a person reads is an `i18n.Key`, or an `errors.Key` for a refusal,
+  never a literal, in one language or in several.
+  A test that needs another language makes its text from the declared one, and
+  no Arabic letter is written in any file (`tools/agents/check` refuses it).
+- `neozp-lint` (`tools/lint`) reports all of these. Fix a finding with a
+  declaration that has a type, not by giving the string a name.
 - Where a neozp API still takes a plain `string` for a name (job names,
   audit actions and subject types, files scopes, listing columns, some
   `cfgx` store calls), the package skill says so. Declare the name once as a

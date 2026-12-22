@@ -14,8 +14,8 @@ taken for you, what's next, and what's waiting on you.
   It accepts the same digits as before (interface §5.16.6), and `TestPINDigits`
   now checks every one, and that another script's are refused.
 - **How it got in:** each test that needed text in another script wrote some
-  by hand, and nothing looked for it. neozp's `tools/agents/check` gets that
-  check once every package is clean.
+  by hand, and nothing looked for it. neozp's `tools/agents/check` has that
+  check now.
 - No change to the exported API.
 
 ## 2026-12-20: A48 review fixes

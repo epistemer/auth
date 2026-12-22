@@ -53,6 +53,12 @@ func TestDigits(t *testing.T) {
 	if zero < rune(unicode.Arabic.R16[0].Lo) || zero >= rune(unicode.Syriac.R16[0].Lo) || unicode.IsDigit(zero-1) {
 		t.Errorf("%q isn't the zero of the Arabic-Indic digits", zero)
 	}
+	// The block has a second run of digits, the Extended ones, after it.
+	for r := rune(unicode.Arabic.R16[0].Lo); r < zero; r++ {
+		if unicode.IsDigit(r) {
+			t.Errorf("%q isn't the first zero of the block: %q comes before it", zero, r)
+		}
+	}
 	want := zero
 	for _, r := range got {
 		if r != want || !unicode.IsDigit(r) {

@@ -236,7 +236,8 @@ func (l Level) Check(_ context.Context, s *Session) error {
 type within time.Duration
 
 // Within needs a proof, of any method, made no longer ago than d. A device
-// never meets it (§5.7.9).
+// never meets it (§5.7.9), and neither does an identity's proof of one
+// factor (A28).
 func Within(d time.Duration) Requirement { return within(d) }
 
 func (w within) Check(ctx context.Context, s *Session) error {

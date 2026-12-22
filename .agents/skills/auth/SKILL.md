@@ -1,6 +1,6 @@
 ---
 name: auth
-description: How to use auth (github.com/epistemer/auth), neozp's authentication package, with sign-in flows, sessions on a cookie or bearer tokens, devices, passkeys (auth/passkey), OpenID Connect providers (auth/oidc), and permissions in auth/access (also scoped to one resource: access.ScopedPermission, CanOn, WithOwner), and API keys (auth/apikey), a second person's approval of an action in the app's PostgreSQL transaction (auth/approval: Propose, Approve, Reject, ErrSamePerson), plus one-time confirmations of a declared act (DeclareAct, ConfirmAct, SpendAct), searching declared permissions (access.Search), API keys scoped to declared permissions (CreateFor, Grants, Perms), a PIN (MethodPIN, NewPIN, PINState), a cap on live sessions (session.max, FlowSessions, Replace, Flow.NewDevice), SignOutRefresh and proving an address no user holds (ProveAddress). Use it when wiring auth into an app (auth.New, Directory, Sender, Policy, authschema in the cfgx schema), writing sign-in, step-up, recovery, invitation or enroll handlers (SignIn, SignInWithout, Prove, Challenge, Follow, Finish), adding passkeys (passkey.New, passkey.Response, authschema.Passkey, passkeytest), signing in with a provider (oidc.New, oidc.Callback, authschema.OIDC, Flow.Unlinked, Link, Identities, Unlink), protecting routes (Load, Require, Within, access.Can), building an API with access and refresh tokens, managing sessions, devices, factors or users (Revoke, ForgetDevice, RemoveFactor, ResetFactors, DeleteUser, Sweep, Rekey), declaring permissions and groups, answering auth's errors, or testing with authtest.
+description: How to use auth (github.com/epistemer/auth), neozp's authentication package, with sign-in flows, sessions on a cookie or bearer tokens, devices, passkeys (auth/passkey), OpenID Connect providers (auth/oidc), and permissions in auth/access (also scoped to one resource: access.ScopedPermission, CanOn, WithOwner), and API keys (auth/apikey), a second person's approval of an action in the app's PostgreSQL transaction (auth/approval: Propose, Approve, Reject, ErrSamePerson), plus one-time confirmations of a declared act (DeclareAct, ConfirmAct, SpendAct), searching declared permissions (access.Search), API keys scoped to declared permissions (CreateFor, Grants, Perms), a PIN (MethodPIN, NewPIN, PINState), a cap on live sessions (session.max, FlowSessions, Replace, Flow.NewDevice), SignOutRefresh and proving an address no user holds (ProveAddress). Use it when wiring auth into an app (auth.New, Directory, Sender, Policy, authschema in the cfgx schema), writing sign-in, step-up, recovery, invitation or enroll handlers (SignIn, SignInWithout, Prove, Challenge, Follow, Finish), adding passkeys (passkey.New, passkey.Response, authschema.Passkey, passkeytest), signing in with a provider (oidc.New, oidc.Callback, authschema.OIDC, Flow.Unlinked, Link, Identities, Unlink), protecting routes (Load, Require, Within, Access.Can), building an API with access and refresh tokens, managing sessions, devices, factors or users (Revoke, ForgetDevice, RemoveFactor, ResetFactors, DeleteUser, Sweep, Rekey), declaring permissions and groups, answering auth's errors, or testing with authtest.
 ---
 
 # Using auth
@@ -46,7 +46,8 @@ var _ auth.Config = (*settings.Serve)(nil) // put this in a test
 ac, err := access.New(db)
 a, err := auth.New(db, cfg, dir, mailer,
 	auth.WithPolicy(func(ctx context.Context, u auth.User) auth.Policy {
-		if errors.Is(ac.Check(ctx, u.ID, PayoutApprove), auth.ErrForbidden) {
+		// StaffSignIn: a permission every staff group holds, not one job's
+		if errors.Is(ac.Check(ctx, u.ID, StaffSignIn), auth.ErrForbidden) {
 			return auth.Policy{AllowUnverified: true, TrustDevices: true} // customers
 		}
 		return auth.Policy{} // staff, or the store can't say: two proofs, every device
@@ -103,17 +104,24 @@ if err == nil {
 if err != nil { fail(w, r, err); return } // a wrong password and an unknown login answer alike
 if !flow.Ready {
 	if slices.Contains(flow.Offers, auth.MethodEmailCode) {
-		_, err = a.Challenge(ctx, flow.Token, auth.MethodEmailCode)
+		if _, err := a.Challenge(ctx, flow.Token, auth.MethodEmailCode); err != nil {
+			fail(w, r, err); return
+		}
 	}
 	flow.Write(w) // the next request reads auth.FlowToken(ctx)
 	reply(w, flow.Offers)
 	return
 }
-res, err := a.Finish(ctx, flow.Token, auth.RememberDevice("Sara's laptop"))
+res, err := a.Finish(ctx, flow.Token)
+if err != nil { fail(w, r, err); return } // ErrSessionLimit keeps the flow: don't clear it
 res.Write(w) // session and device cookies; clears the flow cookie
 ```
 
-- **Check every error before reading `flow`.** `Prove` returns the flow as
+- **Remembering a device** is the user's choice ("trust this browser"):
+  pass `auth.RememberDevice(label)` to `Finish` only when they ticked it,
+  and only after a second proof (on a password-only finish it does
+  nothing). Never remember a device by default.
+- **Check every error before reading `flow` or `res`.** `Prove` returns the flow as
   it was when a proof fails.
 - `flow.Offers` lists what the user can prove next. Once a user has an
   authenticator app, a code to an address is no second factor: offer what
@@ -121,8 +129,9 @@ res.Write(w) // session and device cookies; clears the flow cookie
 - `ErrCannotVerify`: the policy needs a second proof the user can't give.
 - An API sign-in is the same with `auth.Bearer()`: return the flow token
   in the body instead of a cookie, then `res.Access` and `res.Refresh`.
-  `a.Refresh(ctx, refresh)` rotates; a refresh token used twice past the
-  grace ends the session.
+  `a.Refresh(ctx, refresh)` rotates; using a refresh token again ends the
+  session, except during `refresh.grace` while its successor is still
+  unused (a client that never got the answer gets the same successor).
 
 ## Stepping up, recovering, enrolling
 
@@ -142,7 +151,7 @@ res.Write(w) // session and device cookies; clears the flow cookie
   password and makes no session.
 - **Invitation:** `Invite(ctx, id)` returns the token and sends
   `MsgInvitation`; `Accept` then `Finish` with `NewPassword`.
-- **Enroll** (needs a verified session with a fresh second proof):
+- **Enroll** (needs a verified session and a proof within `fresh.window` (of a second method once the user has an enrolled second factor)):
   `Enroll(ctx, sess, auth.MethodTOTP)`; `Challenge` returns
   `TOTP.Secret` and `TOTP.URI` (the app draws the QR code); one code
   proves it. The first factor's `Finish` returns `res.RecoveryCodes`:
@@ -176,7 +185,7 @@ a, err := auth.New(db, cfg, dir, mailer,
   `auth.MethodPasskey` once the user has one; a code to an address then no
   longer counts. Same `Challenge` and `Prove`; step-ups too.
 - **Adding one**: `Enroll(ctx, sess, auth.MethodPasskey)` from a verified
-  session with a fresh second proof; `ch.Options` goes to
+  session with a recent proof, as for any `Enroll`; `ch.Options` goes to
   `parseCreationOptionsFromJSON`; `Finish(..., auth.FactorLabel("Sara's
   phone"))`. The first factor returns `res.RecoveryCodes`. At most 20 a user.
 - Check a flow's `Purpose` (`a.Flow(ctx, token)`) before proving on a route
@@ -264,8 +273,8 @@ a, err := auth.New(db, cfg, dir, mailer,
 - **A PIN** for confirming on a phone: `Enroll(ctx, sess, auth.MethodPIN)` is
   ready at once; `Finish(..., auth.NewPIN(pin))` (`ErrPINRequired`,
   `ErrPINWeak`: `pin.length` digits, not all one digit, not a run;
-  Arabic-Indic digits count). It needs §5.1.9's fresh second proof, as any
-  factor change. In a `StepUp` (and so `Confirm`) `Offers` holds
+  Arabic-Indic digits count). It needs §5.1.9's fresh proof (of a second
+  method once the user has one), as any factor change. In a `StepUp` (and so `Confirm`) `Offers` holds
   `auth.MethodPIN`; `Prove(ctx, token, auth.PIN(pin))`. It never signs in
   and is no factor (`Factors` doesn't list it, `ResetFactors` keeps it,
   `DeleteUser` removes it). `pin.tries` (5) wrong in a row lock it:
@@ -279,8 +288,9 @@ a, err := auth.New(db, cfg, dir, mailer,
   `auth.Replace(id)`. `flow.NewDevice` (after the first proof) says no
   registered device of this user came with the sign-in: warn, or ask more.
 - **Signing a bearer client out** with only its refresh token (the access
-  token expired): `a.SignOutRefresh(ctx, refresh)`; it answers nil for any
-  token.
+  token expired): `a.SignOutRefresh(ctx, refresh)`, in a POST. An unknown or
+  already ended token changes nothing and returns nil; a store error is
+  still returned.
 - **Proving an address no user holds yet** (an applicant's phone, a new
   address before it replaces the old): `f, err := a.ProveAddress(ctx,
   auth.ChannelSMS, phone)` (`ErrBadAddress`), `Challenge(..., MethodSMSCode)`,
@@ -304,6 +314,8 @@ id, err := approvals.Propose(ctx, tx, approval.Proposal{
 })
 // another request, another tx: check the approver may (permission, a step-up) first
 p, err := approvals.Approve(ctx, tx, id, approval.Actor{Kind: "staff", ID: "9"})
+// p.Action is the proposal's, not the route's: check it before acting
+if p.Action != "pricing.publish" { tx.Rollback(ctx); return errWrongAction }
 // carry p out in the same tx; an error rolls the approval back too
 ```
 
@@ -319,6 +331,9 @@ p, err := approvals.Approve(ctx, tx, id, approval.Actor{Kind: "staff", ID: "9"})
   thing, but it is only a read. Lock the subject's own row if two
   proposals at once matter. `Open(ctx, q, except, limit)` is a work list
   without the reader's own proposals.
+- `Approve` takes only an id, so a route for one action can be handed
+  the id of another's proposal. Check the returned `p.Action` (and that
+  this approver may approve it) and roll the transaction back if not.
 - Which actions need a second person and who may approve them are the
   app's. Check them, and `auth.Within` for a recent proof, before
   `Approve`, in the same transaction. Keep secrets out of `Data`: whoever
@@ -342,10 +357,12 @@ p, err := approvals.Approve(ctx, tx, id, approval.Actor{Kind: "staff", ID: "9"})
 
 ```go
 var (
+	StaffSignIn   = access.Permission("staff.sign_in", "Sign in as staff") // every staff group
 	PayoutApprove = access.Permission("payout.approve", "Approve payouts")
 	ReportView    = access.Permission("report.view", "View reports", auth.Unverified)
 )
 g, _ := ac.CreateGroup(ctx, "Support")
+ac.Grant(ctx, g.ID, StaffSignIn)
 ac.Grant(ctx, g.ID, ReportView)
 ac.Join(ctx, userID, g.ID)
 ac.Join(ctx, adminID, access.Root) // root holds every declared permission
@@ -357,8 +374,8 @@ ac.Join(ctx, adminID, access.Root) // root holds every declared permission
 - `root` can't be deleted or renamed and keeps its last member.
 - **A permission about one thing** (v0.5.0, A31): `TalkEdit =
   access.ScopedPermission("talk.edit", "Edit one's own talks", "talk")`, and
-  `access.New(db, access.WithOwner(func(ctx, kind, id string) (auth.UserID,
-  error) {...}))`. A handler asks `a.Check(ctx, ac.CanOn(TalkEdit,
+  `access.New(db, access.WithOwner(func(ctx context.Context, kind, id string)
+  (auth.UserID, error) {...}))`. A handler asks `a.Check(ctx, ac.CanOn(TalkEdit,
   auth.Resource{Kind: "talk", ID: id}))` (or `ac.CheckOn(ctx, user, p, res)`
   in code): the user holds the permission **and** `Owner` names them. auth
   keeps no ownership data; `Can`/`Check` still ask only for the grant (use
@@ -369,6 +386,11 @@ ac.Join(ctx, adminID, access.Root) // root holds every declared permission
   route. `CanOn` panics for another kind than the permission's, or with no
   `WithOwner`: it shows when the route is first run. `Require(ac.CanOn(...))`
   can't know the id from the request: ask in the handler.
+  `Owner` answers `("", nil)` for an id it can't read or doesn't know, and
+  an error only for an outage. The check is not a lock: read the id once,
+  in the same canonical form `Owner` used, and name the owner in the
+  write's own `WHERE`, so a thing handed to someone else in between isn't
+  overwritten.
 - **Searching permissions** (v0.10.0, A47): `hits, err := access.Search(ctx,
   tr, access.Query{Text: q, Limit: 20})` finds declared permissions by key or
   by text in the request's locale or the source locale; each `Hit` carries
@@ -438,8 +460,12 @@ deprecated); like `Allows`, these read the scopes only. Show
 On each API request: `k, err := keys.Verify(ctx, header)`; `ErrInvalid` is
 a 401, any other error is an outage, a 503 (not 401); then `k.Can(ctx, ac,
 p)` (the key's scopes name `p` **and** the owner holds it now; `ErrForbidden`
-is 403), then `keys.Used(ctx, k)` (a write at most once a minute). `Revoke`
-once (`ErrNotFound` after), `RevokeOwner` when a user is deleted or disabled,
+is 403; for a `ScopedPermission` `Can` always refuses: use `k.CanOn(ctx, ac,
+p, res)`), then `keys.Used(ctx, k)` (a write at most once a minute; log its
+error, never refuse the request for it). A user ending their own key calls
+`keys.RevokeOwned(ctx, owner, id)`, so one user's request can't reach
+another's key; `keys.Revoke(ctx, id)` takes no owner and is for an admin
+route that has already decided. Either, once (`ErrNotFound` after); `RevokeOwner` when a user is deleted or disabled,
 `List(ctx, owner)` shows revoked keys with their time. A key never reaches a
 route that takes a session: the guard (handlers' `authguard`, a coming
 option) admits it on the API's routes only; until then write that guard
@@ -470,7 +496,7 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
 
 - **Declared acts** (A45): `DeclareAct`, `Act.Name`, `Acts()`, `ConfirmAct`,
   `SpendAct`; see "Confirming one action" above.
-- **Typed key scopes** (A46): `apikey.CreateFor`, `Key.Grants`, `Key.Perms`.
+- **Typed key scopes** (A46): `(*apikey.Store).CreateFor`, `Key.Grants`, `Key.Perms`.
 - **Permission search** (A47): `access.Search`.
 
 ## Out of v0.6
@@ -493,7 +519,10 @@ brief.
 
 This file lives in auth's repository at `.claude/skills/auth/SKILL.md`
 (https://github.com/epistemer/auth), with an identical copy for agy at
-`.agents/skills/auth/SKILL.md`. When the public API changes, update this file
-in the same pull request, bump the "Written for" line, and copy it over the
-`.agents` copy; CI fails when the copies differ. Apps vendor
+`.agents/skills/auth/SKILL.md`. When the exported API changes, update this file
+in the same pull request and copy it over the `.agents` copy. When you
+prepare a release, bump the "Written for" line and add the new tag to the
+line "Release tags this skill is written for:". CI (neozp's
+`tools/agents/check`) fails when the copies differ, when the API changed but
+this file didn't, and when a release or a pushed tag isn't on that line. Apps vendor
 it with neozp's `tools/skills/sync`.

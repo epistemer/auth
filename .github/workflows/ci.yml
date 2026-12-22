@@ -122,13 +122,21 @@ jobs:
           go-version: '1.27.x'
           cache: false
 
-      - name: Check out neozp's tools
+      - name: Check out neozp's tools at the vendored commit
         run: |
-          git clone -q --depth 1 https://github.com/epistemer/neozp "$RUNNER_TEMP/neozp"
-          # Until neozp's tools/agents is on main, use the branch that adds it.
-          if [ ! -x "$RUNNER_TEMP/neozp/tools/agents/check" ]; then
-            rm -rf "$RUNNER_TEMP/neozp"
-            git clone -q --depth 1 --branch claude/project-skills https://github.com/epistemer/neozp "$RUNNER_TEMP/neozp"
+          # The commit the neozp skill and rules were vendored from: a new
+          # neozp commit changes nothing here until this repository re-vendors.
+          commit=$(awk '$1 == "neozp" { gsub(/[()]/, "", $3); print $3 }' .claude/skills/VENDORED)
+          if ! grep -qE '^[0-9a-f]{40}$' <<<"$commit"; then
+            echo "::error::.claude/skills/VENDORED gives no full commit for neozp; re-vendor with neozp's tools/skills/sync"
+            exit 1
+          fi
+          git init -q "$RUNNER_TEMP/neozp"
+          git -C "$RUNNER_TEMP/neozp" fetch -q --depth 1 https://github.com/epistemer/neozp "$commit"
+          git -C "$RUNNER_TEMP/neozp" checkout -q FETCH_HEAD
+          main=$(git ls-remote https://github.com/epistemer/neozp refs/heads/main | cut -f1)
+          if [ -n "$main" ] && [ "$main" != "$commit" ]; then
+            echo "::notice::neozp's rules and skill here are from $commit and neozp main is at $main; re-vendor with neozp's tools/skills/sync if they changed"
           fi
 
       - name: Agent files and skills (neozp tools/agents/check)

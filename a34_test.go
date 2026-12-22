@@ -1291,7 +1291,7 @@ func TestPINDigits(t *testing.T) {
 	if first := testtext.Digits("0123456789"); !strings.HasPrefix(first, string(rune(arabicDigits[0].Lo))) {
 		t.Errorf("the first run begins with %q, not with the zero of %q", rune(arabicDigits[0].Lo), first)
 	}
-	if extended := rune(arabicDigits[1].Lo); !unicode.Is(unicode.Arabic, extended) || unicode.IsDigit(extended-1) {
+	if extended := rune(arabicDigits[1].Lo); extended <= rune(arabicDigits[0].Hi) || !unicode.Is(unicode.Arabic, extended) || !unicode.IsDigit(extended) || unicode.IsDigit(extended-1) {
 		t.Errorf("the second run begins with %q, not with the zero of the Extended digits", extended)
 	}
 	for _, run := range arabicDigits {

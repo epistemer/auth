@@ -19,6 +19,12 @@ gets fixed in the same pull request.
    compile/build phase, not in code-reviews." (2026-12-16) Every permission,
    route, label, settings key, job, action, kind, scope or state is declared
    once as a Go value and used by identifier.
+   **Shown text is one of them.** No Arabic letter is written in the code, its
+   tests or its docs, and the English text written beside one goes with it:
+   "When removed they should take their English counterparts with them."
+   (2026-12-22) Other languages are data that people enter in the running app;
+   a test makes the text it needs. `tools/agents/check` enforces the first
+   half.
 2. **Apps use the framework's typed values; they don't do its job.**
    "Business holds no framework code" means business "doesn't implement
    framework logic". Business and page code should use the typed values the

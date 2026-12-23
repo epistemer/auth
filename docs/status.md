@@ -3,6 +3,12 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-23: v0.11.0
+
+- **In it:** A50 (#65), `ReplaceFactors()`: a new factor in place of the old, in one transaction.
+- **The nested modules** have no change of their own, so no tag.
+- **Next:** the tag `v0.11.0` on the merge commit.
+
 ## 2026-12-23: a new factor in place of the old (A50)
 
 - **Found by** a review of an app whose people have one authenticator each: it

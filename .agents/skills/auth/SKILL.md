@@ -5,14 +5,14 @@ description: How to use auth (github.com/epistemer/auth), neozp's authentication
 
 # Using auth
 
-Written for **auth v0.10.0** (2026-12-16), with `authschema/v0.4.0`, `approval/v0.1.0`,
+Written for **auth v0.11.0** (2026-12-23), with `authschema/v0.4.0`, `approval/v0.1.0`,
 `passkey/v0.4.0`, `oidc/v0.3.0` and `apikey/v0.2.0`, cfgx, i18n and errors. Look
 at the version in the app's go.mod; if it's newer, read the repo's
 CHANGELOG.md. The source is `https://github.com/epistemer/auth`; docs/interface.md is the
 full contract, §6 its examples, and `examples/shop` a whole app with an
 end-to-end test. Load the `cfgx` and `errors` skills too.
 
-Release tags this skill is written for: `v0.10.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.4.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
+Release tags this skill is written for: `v0.11.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.4.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
 
 ## The model
 
@@ -518,7 +518,7 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
 - **Typed key scopes** (A46): `(*apikey.Store).CreateFor`, `Key.Grants`, `Key.Perms`.
 - **Permission search** (A47): `access.Search`.
 
-## Added after v0.10.0 (not released yet)
+## Added in v0.11.0
 
 - **`ReplaceFactors()`** (A50) on the `Finish` of an `Enroll`: the new factor
   takes the place of the user's others of its method in one transaction. Use

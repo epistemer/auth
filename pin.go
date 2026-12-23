@@ -182,6 +182,7 @@ func (a *Auth) setPIN(ctx context.Context, hash []byte, sess *storepb.Session, u
 	if err != nil {
 		return Result{}, err
 	}
+	unverified := a.unverifiedChanges(ctx, u, MethodPIN)
 	out := new(storepb.Session)
 	err = a.db.Update(func(tx *bolt.Tx) error {
 		if err := store.Get(tx, store.Sessions, []byte(sess.Id), out); err != nil {
@@ -193,7 +194,7 @@ func (a *Auth) setPIN(ctx context.Context, hash []byte, sess *storepb.Session, u
 		if !a.live(out) || out.Generation != sess.Generation {
 			return errNoSession
 		}
-		if err := a.mayChangeTx(tx, out, u.ID); err != nil {
+		if err := a.mayChangeTx(tx, out, u.ID, unverified); err != nil {
 			return err
 		}
 		if _, err := a.spend(tx, hash); err != nil {

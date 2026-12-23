@@ -154,7 +154,7 @@ res.Write(w) // session and device cookies; clears the flow cookie
   password and makes no session.
 - **Invitation:** `Invite(ctx, id)` returns the token and sends
   `MsgInvitation`; `Accept` then `Finish` with `NewPassword`.
-- **Enroll** (needs a verified session and a proof within `fresh.window` (of a second method once the user has an enrolled second factor)):
+- **Enroll** (needs a verified session, except as `Policy.ChangeUnverified` says, and a proof within `fresh.window` (of a second method once the user has an enrolled second factor)):
   `Enroll(ctx, sess, auth.MethodTOTP)`; `Challenge` returns
   `TOTP.Secret` and `TOTP.URI` (the app draws the QR code); one code
   proves it. The first factor's `Finish` returns `res.RecoveryCodes`:
@@ -493,7 +493,7 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
 ## Added in v0.8.0
 
 - **`KeepTokens()`** on the `Finish` of a `StepUp` or `Confirm`: a bearer
-  session already verified keeps its tokens, and `Result.Access`/`Refresh`
+  session whose level stays as it was keeps its tokens, and `Result.Access`/`Refresh`
   stay empty (other sessions still get new ones). Don't use it on a
   password or PIN change meant to lock a thief out (interface rule 23).
 - **`SignUp(id, c)`** with `NewPassword` on the `Finish` of a ready
@@ -524,6 +524,18 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   takes the place of the user's others of its method in one transaction. Use
   it for "replace my authenticator"; never `Finish` and then `RemoveFactor`,
   whose refusal would leave the old one signing in.
+
+## Added after v0.11.0 (not tagged yet)
+
+- **`Policy.ChangeUnverified`** (A51), read with `AllowUnverified`: a session
+  that isn't verified may change the password or the PIN on a fresh proof. Set
+  it where customers sign in with a password alone, or they can never set a
+  PIN or change the password (`ErrNotVerified`). Never for staff. Factors and
+  identities still need a verified session, and a user with an enrolled second
+  factor still has to prove it.
+- **`KeepTokens()`** (A51) also keeps the tokens of an unverified bearer session
+  that the step-up leaves unverified. A step-up that verifies the session still
+  returns new tokens: always send on what `Finish` returned.
 
 ## Out of v0.6
 

@@ -65,7 +65,7 @@ func (a *Auth) Enroll(ctx context.Context, s *Session, method string) (Flow, err
 	if err != nil {
 		return Flow{}, err
 	}
-	if err := a.mayChange(sess, u); err != nil {
+	if err := a.mayChange(ctx, sess, u, method); err != nil {
 		a.record(ctx, Event{Kind: "factor.refused", User: u.ID, Session: s.ID, Method: method, Reason: reasonOf(err)})
 		return Flow{}, err
 	}
@@ -124,14 +124,26 @@ func (a *Auth) liveSession(ctx context.Context, s *Session) (*storepb.Session, U
 // fresh.window, which for a user with an enrolled second factor must be of
 // a second method that still counts for them (an enrolled factor or a
 // recovery code: never a device, a password, or a code to an address).
-func (a *Auth) mayChange(sess *storepb.Session, u User) error {
-	return a.db.View(func(tx *bolt.Tx) error { return a.mayChangeTx(tx, sess, u.ID) })
+func (a *Auth) mayChange(ctx context.Context, sess *storepb.Session, u User, method string) error {
+	unverified := a.unverifiedChanges(ctx, u, method)
+	return a.db.View(func(tx *bolt.Tx) error { return a.mayChangeTx(tx, sess, u.ID, unverified) })
+}
+
+// unverifiedChanges says whether a session that isn't verified may change
+// method for u: a password or a PIN, where the policy says so and allows
+// such sessions at all.
+func (a *Auth) unverifiedChanges(ctx context.Context, u User, method string) bool {
+	if method != MethodPassword && method != MethodPIN {
+		return false
+	}
+	pol := a.policy(ctx, u)
+	return pol.AllowUnverified && pol.ChangeUnverified
 }
 
 // mayChangeTx is mayChange in a transaction of the caller's, so the check
 // and the change it allows see one state.
-func (a *Auth) mayChangeTx(tx *bolt.Tx, sess *storepb.Session, user UserID) error {
-	if !sess.Verified {
+func (a *Auth) mayChangeTx(tx *bolt.Tx, sess *storepb.Session, user UserID, unverified bool) error {
+	if !sess.Verified && !unverified {
 		return ErrNotVerified
 	}
 	enrolled, err := enrolledTx(tx, user)
@@ -185,7 +197,7 @@ func (a *Auth) finishEnroll(ctx context.Context, hash []byte, rec *storepb.Flow,
 	if err != nil {
 		return Result{}, err
 	}
-	if err := a.mayChange(sess, u); err != nil {
+	if err := a.mayChange(ctx, sess, u, rec.EnrollMethod); err != nil {
 		a.record(ctx, Event{Kind: "factor.refused", User: u.ID, Session: cur.ID, Method: rec.EnrollMethod, Reason: reasonOf(err)})
 		return Result{}, err
 	}
@@ -225,6 +237,7 @@ func (a *Auth) changePassword(ctx context.Context, hash []byte, sess *storepb.Se
 	}
 	var replaced bool
 	var ended []string
+	unverified := a.unverifiedChanges(ctx, u, MethodPassword)
 	out := new(storepb.Session)
 	err = a.db.Update(func(tx *bolt.Tx) error {
 		// §5.1.9 again, on the state the change is made on: a factor may
@@ -238,7 +251,7 @@ func (a *Auth) changePassword(ctx context.Context, hash []byte, sess *storepb.Se
 		if !a.live(out) || out.Generation != sess.Generation {
 			return errNoSession
 		}
-		if err := a.mayChangeTx(tx, out, u.ID); err != nil {
+		if err := a.mayChangeTx(tx, out, u.ID, unverified); err != nil {
 			return err
 		}
 		if _, err := a.spend(tx, hash); err != nil {
@@ -287,7 +300,7 @@ func (a *Auth) addFactor(ctx context.Context, hash []byte, sess *storepb.Session
 		if !a.live(out) || out.Generation != sess.Generation {
 			return errNoSession
 		}
-		if err := a.mayChangeTx(tx, out, u.ID); err != nil {
+		if err := a.mayChangeTx(tx, out, u.ID, false); err != nil {
 			return err
 		}
 		cur := new(storepb.Flow)
@@ -423,7 +436,7 @@ func (a *Auth) RemoveFactor(ctx context.Context, s *Session, factorID string) er
 	if err != nil {
 		return err
 	}
-	if err := a.mayChange(sess, u); err != nil {
+	if err := a.mayChange(ctx, sess, u, method); err != nil {
 		a.record(ctx, Event{Kind: "factor.refused", User: u.ID, Session: s.ID, Method: method, Reason: reasonOf(err)})
 		return err
 	}
@@ -440,7 +453,7 @@ func (a *Auth) RemoveFactor(ctx context.Context, s *Session, factorID string) er
 			}
 			return err
 		}
-		if err := a.mayChangeTx(tx, cur, u.ID); err != nil {
+		if err := a.mayChangeTx(tx, cur, u.ID, false); err != nil {
 			return err
 		}
 		if store.B(tx, store.Credentials).Get(key) == nil {

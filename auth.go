@@ -126,6 +126,11 @@ type Client struct {
 type Policy struct {
 	AllowUnverified bool // Finish may issue an unverified session
 	TrustDevices    bool // a registered device stands for the second proof
+	// ChangeUnverified, with AllowUnverified, lets a session that isn't
+	// verified change the user's password or PIN on a fresh proof: for an app
+	// that takes a password alone. A user with an enrolled second factor
+	// still has to prove it.
+	ChangeUnverified bool
 }
 
 // Config is auth's configuration, one getter per key of interface §4.8.

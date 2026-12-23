@@ -153,8 +153,8 @@ type finishOptions struct {
 	only        bool
 }
 
-// KeepTokens finishes a StepUp, or a Confirm, of a bearer session that is
-// verified when Finish runs without new tokens: the session keeps its generation,
+// KeepTokens finishes a StepUp, or a Confirm, of a bearer session without
+// new tokens, unless it verifies the session: the session keeps its generation,
 // so the access and refresh tokens it holds stay valid, and Result.Access
 // and Result.Refresh are empty. It suits a client that sends requests side
 // by side and confirms an action mid-way, where new tokens would turn away
@@ -1190,14 +1190,6 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 		if !a.live(sess) || cur.superseded(sess) {
 			return errNoSession
 		}
-		// KeepTokens holds only for a bearer session already verified: a
-		// step-up that raises a session's level always rotates (A41).
-		keep = o.keepTokens && sess.Carrier == storepb.Carrier_CARRIER_BEARER && sess.Verified
-		if !keep {
-			if err := store.Delete(tx, store.SessionTokens, sess.TokenHash); err != nil {
-				return err
-			}
-		}
 		// Judged again under the write lock: a factor enrolled since the
 		// view takes away what an address code proved (§5.7.2).
 		enrolled, err := enrolledTx(tx, u.ID)
@@ -1208,7 +1200,13 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 		if v.verified && !sess.Verified && !two && !a.policy(ctx, u).AllowUnverified {
 			return errChanged
 		}
+		// KeepTokens holds for a bearer session whose level stays as it is: a
+		// step-up that verifies a session always rotates (A41).
+		keep = o.keepTokens && sess.Carrier == storepb.Carrier_CARRIER_BEARER && (sess.Verified || !two)
 		if !keep {
+			if err := store.Delete(tx, store.SessionTokens, sess.TokenHash); err != nil {
+				return err
+			}
 			sess.TokenHash = tokenHash
 			sess.Generation++
 		}

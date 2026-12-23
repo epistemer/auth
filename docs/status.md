@@ -3,6 +3,28 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-23: what a password alone may change (A51)
+
+- **Found by** a review of an app with bearer sessions whose staff can let
+  customers sign in with a password alone. Such a customer could sign in and
+  then neither set a PIN nor change the password, and a confirmation signed the
+  app out.
+- **Landed:** `Policy.ChangeUnverified`, read with `AllowUnverified`: an
+  unverified session may change the password or the PIN, on the same fresh proof
+  as a verified one. Off by default. `KeepTokens()` holds also for a session
+  that the step-up leaves unverified; one that verifies it still rotates (A41).
+- **Tests:** `TestAPasswordAloneChangesPasswordAndPIN` (the step-up, the PIN, a
+  confirmation and the password with the tokens kept, and the refusals), and
+  `TestAPasswordAloneChangesNothingElse` (a user with a factor, and a policy
+  that changed between the start of a change and its end).
+- **How it got in:** `AllowUnverified` was designed for reading and for simple
+  orders, with changes behind a second proof. Nothing said what an app does
+  whose customers have no second proof at all: §5.1.9 refused them for ever.
+  `KeepTokens` (A41) was made for a session already verified, and no test
+  finished a step-up with it on one that isn't.
+- **Next:** a look by the other model family, then a release tag of the root
+  module.
+
 ## 2026-12-23: v0.11.0
 
 - **In it:** A50 (#65), `ReplaceFactors()`: a new factor in place of the old, in one transaction.

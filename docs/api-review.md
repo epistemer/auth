@@ -158,7 +158,7 @@ of the declarations, then each by hand. Nothing else exported changed.
 | `WithMethods` | accepted; refuses a nil method, two of a name, a built-in name, a name outside `[a-z0-9_]{1,32}` (A19 withdrawn) | `TestNewMethods` |
 | `MethodPasskey` | D27; a passkey is an enrolled factor (§5.13.12) | `TestModuleEnroll`; `passkey` `TestPasskey` |
 | `SignInWithout` | D32; offers `WithFirst`'s module methods, else `ErrMethodUnavailable` | `TestSignInWithout`, `TestSignInWithoutThrottle`, `TestSignInWithoutDeviceCounters` |
-| `ReplaceFactors` | A50; the old go in the transaction that stores the new | `TestReplaceFactors`, `TestReplaceFactorsFirst` |
+| `ReplaceFactors` | A50; the old go in the transaction that stores the new | `TestReplaceFactors`, `TestReplaceFactorsFirst`, `TestReplaceFactorsRefused`, `TestReplaceFactorsAtOnce`, `TestReplaceFactorsElsewhere` |
 | `FactorLabel` | D33; cut at 64, control characters dropped; authenticator apps too | `TestModuleEnroll`, `TestFactorLabelTOTP`, `TestModuleOwnLabelCleaned` |
 | `Refuse` | D34; wraps `ErrBadCredentials`, a fixed text, the reason only in the event | `TestRefuse` |
 | `MethodInput.Now` | D36; the engine's clock | `TestSignInWithout`; `passkey` `TestExpiresByTheEnginesClock` |

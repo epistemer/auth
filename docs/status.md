@@ -16,8 +16,13 @@ taken for you, what's next, and what's waiting on you.
 - **How it got in:** the interface had an operation to add a factor and one to
   remove a factor, and none for the change that people make most, so an app
   could only write it in two steps. The skill says to use the option now.
-- **Next:** a review by the other model family, then a release tag of the root
-  module.
+- **Review (Copilot, gpt-5.3-codex, standing in for Gemini Neon):** no fault in
+  the code. One rule had no test: a `Finish` that a module's method refuses
+  removes nothing. The test there was refused earlier, at `Prove`.
+  `TestReplaceFactorsRefused` fails without the guard now.
+  `TestReplaceFactorsAtOnce` runs two replacements side by side, and
+  `TestReplaceFactorsElsewhere` gives the option to flows that ignore it.
+- **Next:** Neon's look, then a release tag of the root module.
 
 ## 2026-12-22: no Arabic written in the repository
 

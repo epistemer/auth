@@ -3,6 +3,22 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-23: a new factor in place of the old (A50)
+
+- **Found by** a review of an app whose people have one authenticator each: it
+  called `Finish`, then `RemoveFactor` for the old one. When the proof aged past
+  `fresh.window` between the two, the second call was refused and the old
+  authenticator went on signing in.
+- **Landed:** `ReplaceFactors()`, a `FinishOption` of an `Enroll`: the old ones
+  go in the transaction that stores the new one. `TestReplaceFactors` covers an
+  authenticator app and a module's method, a refusal that replaces nothing,
+  the recovery codes, the messages and the events.
+- **How it got in:** the interface had an operation to add a factor and one to
+  remove a factor, and none for the change that people make most, so an app
+  could only write it in two steps. The skill says to use the option now.
+- **Next:** a review by the other model family, then a release tag of the root
+  module.
+
 ## 2026-12-22: no Arabic written in the repository
 
 - **Asked by you:** no Arabic letter in the code, and the English written

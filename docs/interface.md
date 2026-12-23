@@ -369,6 +369,10 @@ func (a *Auth) SignInWithout(ctx context.Context, c Carrier) (Flow, error)
 // ignore it.
 func FactorLabel(label string) FinishOption
 
+// A50. ReplaceFactors makes the factor an Enroll adds the only one of its
+// method: the user's others are removed in the same transaction (§5.1.9).
+func ReplaceFactors() FinishOption
+
 // Refuse is what a module's Verify returns for a proof it refuses (D34).
 // It wraps ErrBadCredentials and its Error() is fixed: the reason is in
 // no message. reason is the event's Reason and matches [a-z][a-z0-9_]{0,31};
@@ -1156,7 +1160,12 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    factor, that proof must be of a second method: a device and a password
    alone don't count. For a user with none, a proof of the first method is
    enough to enroll the first. `Enroll` then needs proof of the new factor
-   before it is stored.
+   before it is stored. With `ReplaceFactors()` its `Finish` also removes the
+   user's other factors of the same method, in the transaction that stores
+   the new one: a refused or failed `Finish` removes none, and an old one
+   never outlives the new (A50). Each removal is a `factor.removed` event
+   with reason `replaced`; the recovery codes stay. A method at its limit
+   refuses the `Enroll` as before.
 10. Finishing `Recover`, or changing a password, ends all the user's sessions
     but the one that made the change, forgets their devices, and sends
     `MsgPasswordChanged`. Adding and removing a factor send `MsgFactorAdded`
@@ -2436,3 +2445,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A47 | 2026-12-16 | §4.7 | `access.Search(ctx, tr, q)`: find declared permissions by key or text in the request's locale, as handlers' `Table.Search` finds routes, for an admin picking what to grant. Decided by epistemer on 2026-12-16 |
 | A48 | 2026-12-19 | §4.16 | `accesspg`: `(*Access).Pooled()` returns a `Pooled` with `Can` and `Check(ctx, id, p)` reading through the pool, the two methods `handlers/authguard` asks of a permission store, so an app that keeps its groups in PostgreSQL can guard routes and API keys with authguard. Asked for by zaynpay, whose groups are in accesspg (its R0 postmortem, finding 7). Additive, under neozp D19 |
 | A49 | 2026-12-22 | §4.16, §5.10.4, §5.10.15 | `accesspg`: `WithLastMember(check)`, an `Option` of `New`, and its type `LastMember`. An app that keeps somebody in charge by its own rule (at least one active person who can manage the staff, in any group) checks it in the same transaction; with the option, that check, told which groups the member leaves, decides whether root's last member may leave root or be removed, in place of the built-in refusal, so an app can move everybody out of root once its own rule holds. Without it nothing changes. Changes invariant 4 for apps that pass the option, so decided by epistemer (2026-12-22, option 1 of auth#58). Asked for by an app whose first owner couldn't leave root after others managed the staff. Additive |
+| A50 | 2026-12-23 | §4.3, §5.1.9 | `ReplaceFactors()`, a `FinishOption` for an `Enroll` of a second factor: the user's other factors of the method are removed in the transaction that stores the new one. An app with one authenticator a person had to call `RemoveFactor` after `Finish`; when that was refused (the proof aged past `fresh.window` between the two, or the session ended) or the program stopped, the old authenticator went on signing in. Additive, under neozp D19 |

@@ -275,9 +275,9 @@ func (a *Auth) changePassword(ctx context.Context, hash []byte, sess *storepb.Se
 func (a *Auth) addFactor(ctx context.Context, hash []byte, sess *storepb.Session, u User, o finishOptions) (Result, error) {
 	out := new(storepb.Session)
 	var method, refused, label string
-	var codes []string
+	var codes, replaced []string
 	err := a.db.Update(func(tx *bolt.Tx) error {
-		codes, refused, label = nil, "", ""
+		codes, replaced, refused, label = nil, nil, "", ""
 		if err := store.Get(tx, store.Sessions, []byte(sess.Id), out); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return errNoSession
@@ -295,9 +295,21 @@ func (a *Auth) addFactor(ctx context.Context, hash []byte, sess *storepb.Session
 			return err
 		}
 		method = cur.EnrollMethod
+		var others [][]byte
+		if o.only && isSecond(method) && method != MethodRecoveryCode {
+			// What the new one replaces: listed before it is stored.
+			var err error
+			if others, err = methodKeysTx(tx, u.ID, method); err != nil {
+				return err
+			}
+		}
 		if a.methods[method] != nil {
 			var err error
 			codes, refused, err = a.enrollModuleTx(tx, hash, cur, o, &label)
+			if err != nil || refused != "" {
+				return err
+			}
+			replaced, err = a.replaceTx(tx, u.ID, method, others)
 			return err
 		}
 		if _, err := a.spend(tx, hash); err != nil {
@@ -316,7 +328,9 @@ func (a *Auth) addFactor(ctx context.Context, hash []byte, sess *storepb.Session
 			}
 			if len(before) == 0 {
 				codes, err = a.newRecoverySet(tx, u.ID)
+				return err
 			}
+			replaced, err = a.replaceTx(tx, u.ID, method, others)
 			return err
 		case MethodRecoveryCode:
 			// A new set cancels the old.
@@ -349,7 +363,13 @@ func (a *Auth) addFactor(ctx context.Context, hash []byte, sess *storepb.Session
 		return Result{}, ErrBadCredentials
 	}
 	a.record(ctx, Event{Kind: "factor.added", User: u.ID, Session: SessionID(sess.Id), Method: method})
+	for range replaced {
+		a.record(ctx, Event{Kind: "factor.removed", User: u.ID, Session: SessionID(sess.Id), Method: method, Reason: "replaced"})
+	}
 	a.notify(ctx, u, MsgFactorAdded, label)
+	for _, l := range replaced {
+		a.notify(ctx, u, MsgFactorRemoved, l)
+	}
 	return Result{Session: toSession(out), RecoveryCodes: codes}, nil
 }
 
@@ -475,13 +495,31 @@ func (a *Auth) deleteCredential(tx *bolt.Tx, user UserID, method string, key []b
 	return store.Delete(tx, store.Credentials, key)
 }
 
-// deleteMethod removes every credential of one method of a user, in tx.
-func (a *Auth) deleteMethod(tx *bolt.Tx, user UserID, method string) error {
+// replaceTx removes the credentials that a new one of their method replaces
+// and returns their labels, in tx.
+func (a *Auth) replaceTx(tx *bolt.Tx, user UserID, method string, keys [][]byte) (labels []string, err error) {
+	for _, k := range keys {
+		labels = append(labels, credentialLabel(tx, k))
+		if err := a.deleteCredential(tx, user, method, k); err != nil {
+			return nil, err
+		}
+	}
+	return labels, nil
+}
+
+// methodKeysTx is where a user's credentials of one method are stored.
+func methodKeysTx(tx *bolt.Tx, user UserID, method string) ([][]byte, error) {
 	var keys [][]byte
 	err := store.Scan(tx, store.Credentials, store.Prefix([]byte(user), []byte(method)), func(k, _ []byte) error {
 		keys = append(keys, k)
 		return nil
 	})
+	return keys, err
+}
+
+// deleteMethod removes every credential of one method of a user, in tx.
+func (a *Auth) deleteMethod(tx *bolt.Tx, user UserID, method string) error {
+	keys, err := methodKeysTx(tx, user, method)
 	if err != nil {
 		return err
 	}

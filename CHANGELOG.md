@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Amendment A50, in the root module.
+
+### Added
+- `ReplaceFactors()`, a `FinishOption` (A50): the factor an `Enroll` adds
+  takes the place of the user's others of its method, in one transaction, so
+  the old one can't outlive the new. Each is told by `MsgFactorRemoved` and a
+  `factor.removed` event with reason `replaced`. Without it nothing changes.
+
 ## [accesspg/v0.3.0] - 2026-12-22
 
 Amendment A49.

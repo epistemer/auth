@@ -204,7 +204,7 @@ func TestThrottleSpellings(t *testing.T) {
 		for i := range 5 {
 			login := spellings[i%3]
 			if base == "bob" {
-				login = []string{"Bob", "bob", " bob ", "BOB", "ｂob"}[i] // NFKC folds the fullwidth b
+				login = []string{"Bob", "bob", " bob ", "BOB", "\uff42ob"}[i] // NFKC folds the fullwidth b
 			}
 			// A new address each time, so only the login's counter adds up.
 			ctx := k.from(netip.AddrFrom4([4]byte{192, 0, 2, byte(10 + i)}).String())

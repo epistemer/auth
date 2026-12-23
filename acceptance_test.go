@@ -209,7 +209,7 @@ func TestAcceptPasswords(t *testing.T) {
 	letters := ("the quick brown fox jumps over a lazy dog while seven zebras quietly hum " +
 		"jazz tunes near old harbor walls and purple kites drift above green fields " +
 		"as twelve monks bake rye bread for the long winter fair in town")[:200]
-	composed := "café crème brûlée 1987 ﬁnest"
+	composed := "caf\u00e9 cr\u00e8me br\u00fbl\u00e9e 1987 \ufb01nest"
 	for i, p := range []string{arabic, letters, "  " + pw + "  ", composed} {
 		id := auth.UserID("p" + string(rune('0'+i)))
 		s.AddUser(string(id), auth.User{ID: id, Name: string(id)})
@@ -231,8 +231,8 @@ func TestAcceptPasswords(t *testing.T) {
 	if err := s.Auth.SetPassword(s.ctx, "p0", strings.Repeat("x", 1025)); !errors.Is(err, auth.ErrPasswordTooLong) {
 		t.Errorf("1025 bytes: %v", err)
 	}
-	// NFKC also folds the ligature: "ﬁnest" and "finest" are one password.
-	if _, err := s.try(s.ctx, "p3", strings.Replace(composed, "ﬁ", "fi", 1)); err != nil {
+	// NFKC also folds the ligature: "\ufb01nest" and "finest" are one password.
+	if _, err := s.try(s.ctx, "p3", strings.Replace(composed, "\ufb01", "fi", 1)); err != nil {
 		t.Errorf("without the ligature: %v", err)
 	}
 	for p, want := range map[string]error{

@@ -17,7 +17,7 @@ var (
 
 func TestSearch(t *testing.T) {
 	tr := i18ntest.New(t, i18n.Locale{Code: "en", NativeName: "English"})
-	fr := i18n.Locale{Code: "fr", NativeName: "Français"}
+	fr := i18n.Locale{Code: "fr", NativeName: "Fran\u00e7ais"}
 	if err := tr.CreateLocale(fr); err != nil {
 		t.Fatal(err)
 	}

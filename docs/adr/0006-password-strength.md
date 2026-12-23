@@ -126,7 +126,7 @@ path, the parameter bounds), and a test failed every time.
 
 ### The default score
 
-The default is 4, not the 3 first proposed. zxcvbn adds 10,000ⁿ⁻¹ guesses to a
+The default is 4, not the 3 first proposed. zxcvbn adds 10,000<sup>n-1</sup> guesses to a
 covering of n pieces, to model an attacker who tries fewer pieces first. A
 password of three pieces therefore gets at least 10⁸ guesses and scores 3,
 however cheap the pieces: `Summer2024!!`, `abcdef123456!` and

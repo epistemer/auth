@@ -22,9 +22,11 @@ gets fixed in the same pull request.
    **Shown text is one of them.** No Arabic letter is written in the code, its
    tests or its docs, and the English text written beside one goes with it:
    "When removed they should take their English counterparts with them."
-   (2026-12-22) Other languages are data that people enter in the running app;
-   a test makes the text it needs. `tools/agents/check` enforces the first
-   half.
+   (2026-12-22) Nor is any other letter outside ASCII (2026-12-23): a test that
+   needs one writes an escape, such as `\u00e9`, and symbols such as § and •
+   may stay. Other languages are data that people enter in the running app; a
+   test makes the Arabic it needs. `tools/agents/check` enforces all but the
+   English half.
 2. **Apps use the framework's typed values; they don't do its job.**
    "Business holds no framework code" means business "doesn't implement
    framework logic". Business and page code should use the typed values the

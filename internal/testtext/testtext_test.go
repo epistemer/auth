@@ -32,7 +32,7 @@ func TestArabic(t *testing.T) {
 		"100%% off":      "100%% " + Arabic("off"),
 		"50% off":        "50% " + Arabic("off"),
 		"%s by %d":       "%s " + Arabic("by") + " %d",
-		"café 7":         Arabic("caf") + "é 7",
+		"caf\u00e9 7":    Arabic("caf") + "\u00e9 7",
 	} {
 		if got := Arabic(in); got != want {
 			t.Errorf("Arabic(%q) = %q, want %q", in, got, want)

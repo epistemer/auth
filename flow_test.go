@@ -567,7 +567,7 @@ func TestPasswords(t *testing.T) {
 		t.Errorf("1025 bytes: %v", err)
 	}
 	// Composed and decomposed are one password.
-	composed := "café crème brûlée 1987 ﬁnest"
+	composed := "caf\u00e9 cr\u00e8me br\u00fbl\u00e9e 1987 \ufb01nest"
 	k.addUser(t, "nfc", User{ID: "nfc", Name: "nfc"}, composed)
 	if _, err := k.signIn(t, "nfc", norm.NFD.String(composed)); err != nil {
 		t.Errorf("decomposed: %v", err)

@@ -713,7 +713,7 @@ func enrollKeyVia(t *testing.T, k *kit, via, key string, opts ...FinishOption) (
 // code to an address is no second method; ResetFactors makes it one again.
 func TestModuleEnroll(t *testing.T) {
 	k, m := newPasskeyKit(t)
-	label := "Sara's\x07 phone " + strings.Repeat("é", 70)
+	label := "Sara's\x07 phone " + strings.Repeat("\u00e9", 70)
 	res, err := enrollKey(t, k, "sara-1", FactorLabel(label))
 	if err != nil {
 		t.Fatal(err)
@@ -725,7 +725,7 @@ func TestModuleEnroll(t *testing.T) {
 		t.Errorf("Enroll's Start was told %+v", in)
 	}
 	fs, _ := k.Factors(k.ctx, "u1")
-	want := []rune("Sara's phone " + strings.Repeat("é", 70))[:64]
+	want := []rune("Sara's phone " + strings.Repeat("\u00e9", 70))[:64]
 	if len(fs) != 1 || fs[0].Method != MethodPasskey || fs[0].Label != string(want) {
 		t.Fatalf("factors: %+v", fs)
 	}

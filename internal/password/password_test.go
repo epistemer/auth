@@ -81,7 +81,7 @@ func TestTooLong(t *testing.T) {
 func TestNFKC(t *testing.T) {
 	ctx := context.Background()
 	h := mustNew(t, cheap, 1)
-	composed := "café-passwörd-ﬁne"
+	composed := "caf\u00e9-passw\u00f6rd-\ufb01ne"
 	decomposed := norm.NFD.String(composed)
 	if composed == decomposed {
 		t.Fatal("test input has no decomposable characters")
@@ -255,7 +255,7 @@ func TestCheck(t *testing.T) {
 		want Reason
 	}{
 		{"short", TooShort},
-		{"ççççççççççç", TooShort}, // 11 characters, 22 bytes: characters count
+		{"\u00e7\u00e7\u00e7\u00e7\u00e7\u00e7\u00e7\u00e7\u00e7\u00e7\u00e7", TooShort}, // 11 characters, 22 bytes: characters count
 		{"Password1234", Common},
 		{"letmein12345 ", Common},
 		{"P@ssw0rd2024", Common},

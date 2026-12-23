@@ -518,6 +518,13 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
 - **Typed key scopes** (A46): `(*apikey.Store).CreateFor`, `Key.Grants`, `Key.Perms`.
 - **Permission search** (A47): `access.Search`.
 
+## Added after v0.10.0 (not released yet)
+
+- **`ReplaceFactors()`** (A50) on the `Finish` of an `Enroll`: the new factor
+  takes the place of the user's others of its method in one transaction. Use
+  it for "replace my authenticator"; never `Finish` and then `RemoveFactor`,
+  whose refusal would leave the old one signing in.
+
 ## Out of v0.6
 
 A breach-corpus lookup, drawing QR codes (ui's `components.QR`), an API key's

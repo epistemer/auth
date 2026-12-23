@@ -150,6 +150,7 @@ type finishOptions struct {
 	forget      DeviceID
 	keepTokens  bool
 	signUp      *signUp
+	only        bool
 }
 
 // KeepTokens finishes a StepUp, or a Confirm, of a bearer session that is
@@ -170,6 +171,13 @@ func NewPassword(pw string) FinishOption { return func(o *finishOptions) { o.new
 // cut at 64 characters, control characters are dropped, and an empty label
 // gives the method's own. The password and recovery codes ignore it.
 func FactorLabel(label string) FinishOption { return func(o *finishOptions) { o.label = &label } }
+
+// ReplaceFactors makes the factor an Enroll adds the only one of its method:
+// Finish removes the user's others in the transaction that stores the new
+// one, so one is never left behind, and sends MsgFactorRemoved for each. The
+// recovery codes stay. Any other flow, the password, a PIN and recovery codes
+// ignore it (interface A50).
+func ReplaceFactors() FinishOption { return func(o *finishOptions) { o.only = true } }
 
 // Replace ends one of the user's sessions in a SignIn's Finish, to make
 // room under session.max: one of those FlowSessions listed. An ID that

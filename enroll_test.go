@@ -1,6 +1,9 @@
 package auth
 
 import (
+	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -342,5 +345,227 @@ func TestRecoveryCodesAndFactors(t *testing.T) {
 	k.ResetFactors(k.ctx, "u1")
 	if count() != 0 {
 		t.Error("ResetFactors left recovery codes")
+	}
+}
+
+// A50: ReplaceFactors makes the new factor the only one of its method in the
+// transaction that stores it: another method's stay, and so do the recovery
+// codes.
+func TestReplaceFactors(t *testing.T) {
+	k, _ := newPasskeyKit(t)
+	k.addTOTP(t, "u1", "old phone")
+	k.addTOTP(t, "u1", "older phone")
+	k.addKey(t, "u1", MethodPasskey, "sara-1")
+	k.addKey(t, "u2", MethodPasskey, "omar-1")
+	k.addRecoveryCode(t, "u1", "ABCD")
+	labels := func(user UserID) string {
+		fs, err := k.Factors(k.ctx, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.Method+" "+f.Label)
+		}
+		slices.Sort(out)
+		return strings.Join(out, ", ")
+	}
+
+	ctx, sess := freshSession(t, k, "sara-1")
+	f, err := k.Enroll(ctx, sess, MethodTOTP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := k.Challenge(ctx, f.Token, MethodTOTP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _ := b32.DecodeString(ch.TOTP.Secret)
+	if _, err := k.Prove(ctx, f.Token, TOTP(k.code(secret, 0))); err != nil {
+		t.Fatal(err)
+	}
+	n := k.sentCount()
+	res, err := k.Finish(ctx, f.Token, FactorLabel("new phone"), ReplaceFactors())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.RecoveryCodes) != 0 {
+		t.Error("a replacement brought new recovery codes")
+	}
+	if got := labels("u1"); got != "passkey Passkey, totp new phone" {
+		t.Errorf("factors: %s", got)
+	}
+	left := 0
+	k.db.View(func(tx *bolt.Tx) (err error) { left, err = countMethodTx(tx, "u1", MethodRecoveryCode); return err })
+	if left != 1 {
+		t.Errorf("%d recovery codes left", left)
+	}
+	if got := k.reasons("factor.removed"); strings.Join(got, ",") != "replaced,replaced" {
+		t.Errorf("events: %q", got)
+	}
+	var told []string
+	k.out.mu.Lock()
+	for _, m := range k.out.sent[n:] {
+		if m.To == saraMail {
+			told = append(told, fmt.Sprint(m.Kind, " ", m.Label))
+		}
+	}
+	k.out.mu.Unlock()
+	slices.Sort(told)
+	want := []string{fmt.Sprint(MsgFactorAdded, " new phone"), fmt.Sprint(MsgFactorRemoved, " old phone"), fmt.Sprint(MsgFactorRemoved, " older phone")}
+	slices.Sort(want)
+	if !slices.Equal(told, want) {
+		t.Errorf("messages: %q, want %q", told, want)
+	}
+
+	// A module's method: a refused one replaces nothing, an accepted one
+	// takes the place of the user's own alone, and its key is free again.
+	if _, err := enrollKeyVia(t, k, "sara-1", "omar-1", ReplaceFactors()); !errors.Is(err, ErrBadCredentials) {
+		t.Errorf("somebody else's passkey: %v", err)
+	}
+	if got := labels("u1"); got != "passkey Passkey, totp new phone" {
+		t.Errorf("factors after a refusal: %s", got)
+	}
+	if _, err := enrollKeyVia(t, k, "sara-1", "sara-2", FactorLabel("laptop"), ReplaceFactors()); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := labels("u1"), labels("u2"); a != "passkey laptop, totp new phone" || b != "passkey Passkey" {
+		t.Errorf("factors: %s; the other user's: %s", a, b)
+	}
+	if _, err := enrollKeyVia(t, k, "sara-2", "sara-1"); err != nil {
+		t.Errorf("the replaced passkey, added again: %v", err)
+	}
+}
+
+// Without a factor to replace, ReplaceFactors changes nothing: the first
+// factor brings its recovery codes.
+func TestReplaceFactorsFirst(t *testing.T) {
+	k, _ := newPasskeyKit(t)
+	res, err := enrollKey(t, k, "sara-1", ReplaceFactors())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.RecoveryCodes) == 0 {
+		t.Error("the first factor brought no recovery codes")
+	}
+	if got := k.reasons("factor.removed"); len(got) != 0 {
+		t.Errorf("events: %q", got)
+	}
+}
+
+// A50: a Finish that is refused removes nothing, says nothing of a removal and
+// leaves the old factor signing in: here the new key became somebody else's
+// after it was proved. The module's refusal commits its transaction, so only
+// Finish itself keeps the old one.
+func TestReplaceFactorsRefused(t *testing.T) {
+	k, _ := newPasskeyKit(t)
+	k.addKey(t, "u1", MethodPasskey, "sara-1")
+	ctx, sess := freshSession(t, k, "sara-1")
+	f, err := k.Enroll(ctx, sess, MethodPasskey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err = k.proveKey(t, ctx, f.Token, MethodPasskey, "sara-2"); err != nil || !f.Ready {
+		t.Fatalf("%+v %v", f, err)
+	}
+	k.addKey(t, "u2", MethodPasskey, "sara-2")
+	n := k.sentCount()
+	if _, err := k.Finish(ctx, f.Token, ReplaceFactors()); !errors.Is(err, ErrBadCredentials) || k.lastReason(t, "factor.refused") != "duplicate" {
+		t.Fatalf("Finish: %v", err)
+	}
+	if got := k.reasons("factor.removed"); len(got) != 0 {
+		t.Errorf("events: %q", got)
+	}
+	if got := k.sentCount(); got != n {
+		t.Errorf("%d messages went out", got-n)
+	}
+	freshSession(t, k, "sara-1") // fails the test when the old one can't sign in
+
+	// An authenticator app's Finish that is refused, here for an old proof.
+	k.addTOTP(t, "u1", "old phone")
+	ctx, sess = freshSession(t, k, "sara-1")
+	if f, err = k.Enroll(ctx, sess, MethodTOTP); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := k.Challenge(ctx, f.Token, MethodTOTP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, _ := b32.DecodeString(ch.TOTP.Secret)
+	if _, err := k.Prove(ctx, f.Token, TOTP(k.code(secret, 0))); err != nil {
+		t.Fatal(err)
+	}
+	k.clock.advance(k.cfg.AuthFreshWindow() + time.Second)
+	if _, err := k.Finish(ctx, f.Token, ReplaceFactors()); !errors.Is(err, ErrStale) {
+		t.Fatalf("Finish with an old proof: %v", err)
+	}
+	fs, err := k.Factors(k.ctx, "u1")
+	if err != nil || len(fs) != 2 || len(k.reasons("factor.removed")) != 0 {
+		t.Errorf("factors: %+v %v", fs, err)
+	}
+}
+
+// A50: of two replacements at once each removes what it finds, so one factor is
+// left, never none and never both.
+func TestReplaceFactorsAtOnce(t *testing.T) {
+	k, _ := newPasskeyKit(t)
+	k.addTOTP(t, "u1", "old phone")
+	k.addKey(t, "u1", MethodPasskey, "sara-1")
+	start := func() (context.Context, string) {
+		ctx, sess := freshSession(t, k, "sara-1")
+		f, err := k.Enroll(ctx, sess, MethodTOTP)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch, err := k.Challenge(ctx, f.Token, MethodTOTP)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secret, _ := b32.DecodeString(ch.TOTP.Secret)
+		if _, err := k.Prove(ctx, f.Token, TOTP(k.code(secret, 0))); err != nil {
+			t.Fatal(err)
+		}
+		return ctx, f.Token
+	}
+	c1, t1 := start()
+	c2, t2 := start()
+	done := make(chan error, 2)
+	go func() { _, err := k.Finish(c1, t1, ReplaceFactors()); done <- err }()
+	go func() { _, err := k.Finish(c2, t2, ReplaceFactors()); done <- err }()
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	fs, err := k.Factors(k.ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fs = slices.DeleteFunc(fs, func(f FactorInfo) bool { return f.Method != MethodTOTP }); len(fs) != 1 || fs[0].Label == "old phone" {
+		t.Errorf("authenticators: %+v", fs)
+	}
+}
+
+// A50: a change of the password and a new set of recovery codes replace no
+// factor.
+func TestReplaceFactorsElsewhere(t *testing.T) {
+	k, _ := newPasskeyKit(t)
+	k.addKey(t, "u1", MethodPasskey, "sara-1")
+	k.addTOTP(t, "u1", "phone")
+	for method, opts := range map[string][]FinishOption{
+		MethodPassword:     {ReplaceFactors(), NewPassword(newPassword)},
+		MethodRecoveryCode: {ReplaceFactors()},
+	} {
+		ctx, sess := freshSession(t, k, "sara-1")
+		f, err := k.Enroll(ctx, sess, method)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.Finish(ctx, f.Token, opts...); err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+		if fs, _ := k.Factors(k.ctx, "u1"); len(fs) != 2 || len(k.reasons("factor.removed")) != 0 {
+			t.Errorf("%s: factors %+v", method, fs)
+		}
 	}
 }

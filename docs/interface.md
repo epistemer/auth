@@ -963,8 +963,8 @@ func Replace(id SessionID) FinishOption // SignIn: end this session of the user'
 func Forget(id DeviceID) FinishOption   // A44: SignIn: forget this registered device of the user's, unless the new session uses it
 var ErrSessionLimit // Conflict: the user holds session.max live sessions
 
-// A41. A step-up or confirmation of a verified bearer session that keeps its tokens.
-func KeepTokens() FinishOption // StepUp, Confirm: Result.Access and Result.Refresh stay empty on a verified bearer session; any other gets new tokens
+// A41, A51. A step-up or confirmation of a bearer session that keeps its tokens.
+func KeepTokens() FinishOption // StepUp, Confirm: Result.Access and Result.Refresh stay empty on a bearer session that was verified, or that this leaves unverified (A51); one that this verifies, and a cookie session, get new ones
 
 // A37. Ends the bearer session a refresh token belongs to.
 func (a *Auth) SignOutRefresh(ctx context.Context, refresh string) error

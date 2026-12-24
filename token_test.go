@@ -457,6 +457,49 @@ func TestBearerMalformed(t *testing.T) {
 	}
 }
 
+// Rule 23 of interface §5.16: after a change made with KeepTokens, a copied
+// refresh token goes on working. Whoever refreshes first holds the session, and
+// the other copy's next use, past the grace, is reuse and ends it.
+func TestACopiedRefreshTokenAfterAKeptChange(t *testing.T) {
+	alone := func(context.Context, User) Policy { return Policy{AllowUnverified: true, ChangeUnverified: true} }
+	k := newBearerKit(t, WithPolicy(alone))
+	res := bearerSignIn(t, k)
+	ctx := withSession(k.ctx, res.Session)
+	k.clock.advance(5 * time.Minute)
+	up, err := k.StepUp(ctx, res.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Prove(ctx, up.Token, Password(goodPassword)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Finish(ctx, up.Token, KeepTokens()); err != nil {
+		t.Fatal(err)
+	}
+	change, err := k.Enroll(ctx, res.Session, MethodPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Finish(ctx, change.Token, NewPassword(newPassword)); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := k.Refresh(k.ctx, res.Refresh)
+	if err != nil {
+		t.Fatalf("the first copy after the change: %v", err)
+	}
+	if code, _ := k.api(t, first.Access); code != 200 {
+		t.Fatalf("its access token: %d", code)
+	}
+	k.clock.advance(time.Minute)
+	if _, err := k.Refresh(k.ctx, res.Refresh); !errors.Is(err, ErrNoSession) {
+		t.Errorf("the other copy: %v, want ErrNoSession", err)
+	}
+	if code, _ := k.api(t, first.Access); code != http.StatusUnauthorized {
+		t.Errorf("the session after the reuse: %d", code)
+	}
+}
+
 // A41: KeepTokens finishes a step-up of a verified bearer session without
 // new tokens, so requests already in flight with the old ones still pass;
 // a step-up that verifies the session rotates them whatever it asks.

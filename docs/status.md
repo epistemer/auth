@@ -17,13 +17,16 @@ taken for you, what's next, and what's waiting on you.
   confirmation and the password with the tokens kept, and the refusals), and
   `TestAPasswordAloneChangesNothingElse` (a user with a factor, and a policy
   that changed between the start of a change and its end).
+- **Review (Copilot, gpt-5.3-codex, standing in for Gemini Neon):** no fault in
+  the code. The comment on `KeepTokens` in interface §4 still told A41's rule
+  alone, and rule 23 of §5.16, a copied refresh token after a kept change, had no
+  test: `TestACopiedRefreshTokenAfterAKeptChange`.
 - **How it got in:** `AllowUnverified` was designed for reading and for simple
   orders, with changes behind a second proof. Nothing said what an app does
   whose customers have no second proof at all: §5.1.9 refused them for ever.
   `KeepTokens` (A41) was made for a session already verified, and no test
   finished a step-up with it on one that isn't.
-- **Next:** a look by the other model family, then a release tag of the root
-  module.
+- **Next:** a release tag of the root module.
 
 ## 2026-12-23: v0.11.0
 

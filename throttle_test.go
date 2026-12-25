@@ -449,16 +449,79 @@ func TestBackoffBounds(t *testing.T) {
 	k := newKit(t)
 	prev := time.Duration(0)
 	for n := uint32(5); n < 300; n++ {
-		d := k.backoff(n)
+		d := k.backoff(counterUser, n)
 		if d <= 0 || d < prev || d > 15*time.Minute {
 			t.Fatalf("backoff(%d) = %v after %v", n, d, prev)
 		}
 		prev = d
 	}
 	for _, n := range []uint32{1 << 20, 1 << 31, 1<<32 - 1} {
-		if d := k.backoff(n); d != 15*time.Minute {
+		if d := k.backoff(counterUser, n); d != 15*time.Minute {
 			t.Errorf("backoff(%d) = %v", n, d)
 		}
+	}
+}
+
+// firstWaits is the kit's config with throttle.first.
+type firstWaits struct {
+	Config
+	first time.Duration
+}
+
+func (c firstWaits) AuthThrottleFirst() time.Duration { return c.first }
+
+// A52: with throttle.first as long as the ceiling there is one wait for a user, and one
+// between them doubles. An address's still starts at a second: many people share one.
+func TestTheFirstWaitIsTheAppsToSet(t *testing.T) {
+	k := newKit(t, WithPolicy(allowUnverified))
+	k.addUser(t, "sara", User{ID: "u1", Name: "sara"}, goodPassword)
+	for first, waits := range map[time.Duration][]time.Duration{
+		time.Second:      {time.Second, 2 * time.Second, 4 * time.Second},
+		10 * time.Minute: {10 * time.Minute, 15 * time.Minute, 15 * time.Minute},
+		15 * time.Minute: {15 * time.Minute, 15 * time.Minute, 15 * time.Minute},
+		24 * time.Hour:   {15 * time.Minute, 15 * time.Minute, 15 * time.Minute},
+	} {
+		k.cfg = firstWaits{k.cfg, first}
+		if d := k.backoff(counterUser, 4); d != 0 {
+			t.Errorf("first %v: a wait of %v before the fifth failure", first, d)
+		}
+		for i, want := range waits {
+			n := uint32(5 + i)
+			for _, kind := range []string{counterUser, counterPair, counterUserCode, counterPairSecond} {
+				if d := k.backoff(kind, n); d != want {
+					t.Errorf("first %v: %d failures of %s wait %v, want %v", first, n, kind, d, want)
+				}
+			}
+			if d, want := k.backoff(counterAddr, n), time.Second<<i; d != want {
+				t.Errorf("first %v: %d failures of an address wait %v, want %v", first, n, d, want)
+			}
+		}
+	}
+
+	k.cfg = firstWaits{k.cfg, 15 * time.Minute}
+	ctx := k.from("192.0.2.1")
+	for range 5 {
+		if _, err := k.try(t, ctx, "sara", wrongPassword); !errors.Is(err, ErrBadCredentials) {
+			t.Fatal(err)
+		}
+	}
+	_, err := k.try(t, ctx, "sara", goodPassword)
+	if d, ok := RetryAfter(err); !ok || d != 15*time.Minute {
+		t.Errorf("after the fifth: %v, a wait of %v", err, d)
+	}
+	// Whoever shares the address waits a second.
+	k.addUser(t, "omar", User{ID: "u2", Name: "omar"}, goodPassword)
+	k.clock.advance(time.Second)
+	if _, err := k.try(t, ctx, "omar", goodPassword); err != nil {
+		t.Errorf("another user at that address: %v", err)
+	}
+	k.clock.advance(15*time.Minute - 2*time.Second)
+	if _, err := k.try(t, ctx, "sara", goodPassword); !errors.Is(err, ErrTooManyAttempts) {
+		t.Errorf("a second before the wait ends: %v", err)
+	}
+	k.clock.advance(time.Second)
+	if _, err := k.try(t, ctx, "sara", goodPassword); err != nil {
+		t.Errorf("after the wait: %v", err)
 	}
 }
 

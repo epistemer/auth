@@ -3,6 +3,25 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-25: v0.13.0 and authschema/v0.5.0
+
+- **In them:** A52 (#68), the first wait, below.
+- **Next:** the two tags on the merge commit.
+
+## 2026-12-25: the first wait is the app's to set (A52)
+
+- **Found by** a review of an app whose rule is "five wrong passwords, then
+  fifteen minutes". auth doubles its waits from a second, so the fifteen minutes
+  came only after ten more failures.
+- **Landed:** `throttle.first`, an optional key, 1s by default. A user's and a
+  pair's waits start there. An address's still start at a second: with a carrier's
+  NAT, five wrong passwords of one person would have shut out everyone else on it.
+- **Tests:** `TestTheFirstWaitIsTheAppsToSet`: each kind of counter for four first
+  waits, the wait itself to the second, and somebody else at the same address.
+- **How it got in:** the interface fixed the start at a second (§5.8.2) and gave
+  keys to the rest. Nobody asked whether an app might want one wait.
+- **Next:** a review by Gemini, then a tag of the root module and of `authschema`.
+
 ## 2026-12-25: v0.12.0
 
 - **In it:** A51 (#67), what a password alone may change, below.

@@ -402,7 +402,7 @@ func validate(c Config) error {
 	num("throttle.free", c.AuthThrottleFree(), 1, 20)
 	dur("throttle.ceiling", c.AuthThrottleCeiling(), time.Minute, 24*time.Hour)
 	dur("throttle.window", c.AuthThrottleWindow(), time.Minute, 24*time.Hour)
-	// The optional keys of A34–A36, when the config has them (§4.14).
+	// The optional keys of A34–A36 and A52, when the config has them (§4.14).
 	if g, ok := c.(confirmLifetimeGetter); ok {
 		dur("confirm.lifetime", g.AuthConfirmLifetime(), 30*time.Second, 15*time.Minute)
 	}
@@ -414,6 +414,9 @@ func validate(c Config) error {
 	}
 	if g, ok := c.(sessionMaxGetter); ok {
 		num("session.max", g.AuthSessionMax(), 0, 100)
+	}
+	if g, ok := c.(throttleFirstGetter); ok {
+		dur("throttle.first", g.AuthThrottleFirst(), time.Second, 24*time.Hour)
 	}
 	return errors.Join(errs...)
 }

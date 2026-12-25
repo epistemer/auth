@@ -29,15 +29,17 @@ type extConfig struct {
 	confirm          time.Duration
 	pinLen, pinTries int
 	max              int
+	first            time.Duration
 }
 
 func (c *extConfig) AuthConfirmLifetime() time.Duration { return c.confirm }
 func (c *extConfig) AuthPINLength() int                 { return c.pinLen }
 func (c *extConfig) AuthPINTries() int                  { return c.pinTries }
 func (c *extConfig) AuthSessionMax() int                { return c.max }
+func (c *extConfig) AuthThrottleFirst() time.Duration   { return c.first }
 
 func extDefaults() *extConfig {
-	return &extConfig{config: defaults(), confirm: 2 * time.Minute, pinLen: 6, pinTries: 5}
+	return &extConfig{config: defaults(), confirm: 2 * time.Minute, pinLen: 6, pinTries: 5, first: time.Second}
 }
 
 // newExtKit is newKit on an extConfig, with sara (email) and omar.
@@ -1098,6 +1100,8 @@ func TestNewChecksOptionalKeys(t *testing.T) {
 		"tries":         func(c *extConfig) { c.pinTries = 2 },
 		"max":           func(c *extConfig) { c.max = 101 },
 		"negative max":  func(c *extConfig) { c.max = -1 },
+		"first short":   func(c *extConfig) { c.first = 999 * time.Millisecond },
+		"first long":    func(c *extConfig) { c.first = 25 * time.Hour },
 	} {
 		c := extDefaults()
 		edit(c)

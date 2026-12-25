@@ -986,10 +986,10 @@ var ErrNotNew // Conflict: auth already holds something for the user (§5.16.26)
 // ErrBadAddress also refuses a SignUp whose user's address on the channel isn't the proved one.
 ```
 
-**Settings.** Four keys join §4.8. `auth.Config` doesn't change: each is
+**Settings.** Four keys join §4.8, and a fifth with A52. `auth.Config` doesn't change: each is
 an optional getter, which `New` uses when the config has it and checks
 against its range. A config without it gets the default. `authschema`
-declares all four, so a generated config has them.
+declares them all, so a generated config has them.
 
 | Key | Getter | Default | Range |
 |---|---|---|---|
@@ -997,6 +997,7 @@ declares all four, so a generated config has them.
 | `pin.length` | `AuthPINLength() int` | 6 | 4 to 12 |
 | `pin.tries` | `AuthPINTries() int` | 5 | 3 to 10 |
 | `session.max` | `AuthSessionMax() int` | 0, no cap | 0 to 100 |
+| `throttle.first` | `AuthThrottleFirst() time.Duration` | 1s | 1s to 24h |
 
 ### 4.15 `auth/approval` (A39)
 
@@ -1394,7 +1395,12 @@ the OIDC section add their own.
    (NFKC, lower case, no surrounding space), so spelling a login differently
    buys no extra tries, and an unknown login is counted like a known one.
 2. After `throttle.free` failures, each further failure doubles a wait that
-   starts at one second and stops at `throttle.ceiling`.
+   starts at `throttle.first`, one second by default, and stops at
+   `throttle.ceiling`, also when `throttle.first` is longer. Where the two are
+   equal there is one wait. An
+   address's wait always starts at one second: many people can share an
+   address, behind a carrier's NAT, and one who fails would keep the rest
+   out (A52).
 3. **An attempt is counted before it is checked.** One write transaction
    refuses the attempt if any counter is in a wait, and otherwise adds one
    to each. Only then is the proof verified. Concurrent attempts therefore
@@ -2452,3 +2458,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A49 | 2026-12-22 | §4.16, §5.10.4, §5.10.15 | `accesspg`: `WithLastMember(check)`, an `Option` of `New`, and its type `LastMember`. An app that keeps somebody in charge by its own rule (at least one active person who can manage the staff, in any group) checks it in the same transaction; with the option, that check, told which groups the member leaves, decides whether root's last member may leave root or be removed, in place of the built-in refusal, so an app can move everybody out of root once its own rule holds. Without it nothing changes. Changes invariant 4 for apps that pass the option, so decided by epistemer (2026-12-22, option 1 of auth#58). Asked for by an app whose first owner couldn't leave root after others managed the staff. Additive |
 | A50 | 2026-12-23 | §4.3, §5.1.9 | `ReplaceFactors()`, a `FinishOption` for an `Enroll` of a second factor: the user's other factors of the method are removed in the transaction that stores the new one. An app with one authenticator a person had to call `RemoveFactor` after `Finish`; when that was refused (the proof aged past `fresh.window` between the two, or the session ended) or the program stopped, the old authenticator went on signing in. Additive, under neozp D19 |
 | A51 | 2026-12-23 | §4.1, §4.14, §5.1.9, §5.16.21–22 | `Policy.ChangeUnverified`, read with `AllowUnverified`: where an app takes a password alone, a session that isn't verified may change the password or the PIN under §5.1.9's other rules; factors and identities still need a verified one. `KeepTokens()` holds also for a bearer session that the step-up leaves unverified, since its level doesn't rise. Without both, such an app's user can sign in and then neither set a PIN, change the password nor confirm anything |
+| A52 | 2026-12-25 | §4.14, §5.8.2 | `throttle.first`, an optional key: the first wait after `throttle.free` failures of a user or a pair, where it was fixed at a second. An app whose rule is one wait after five failures (`throttle.first` equal to `throttle.ceiling`) could only have it doubling from a second. The address's counter keeps the second: it counts whoever shares the address. Default unchanged. Additive, under neozp D19 |

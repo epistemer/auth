@@ -67,6 +67,12 @@ usual one. Never carry a transaction to a `Sender` in the context: a call
 that forgets it sends at once. auth's own store is no part of the
 transaction, so do auth's call last in it.
 
+**Under a lock of the app's** (unreleased, A54): `h, err :=
+a.HashPassword(ctx, pw, name, email, phone)` judges and hashes a new password
+before the lock is taken or the user is there, and `SetHashedPassword(ctx, id,
+h)` stores it. Give it the name and every address as the `Directory` will: one
+that is missing is an error of the app's, and nothing is set.
+
 - `secret` is at least 32 bytes; rotate with `secret_previous`, then
   `Rekey`. `cookie.insecure` is for development only.
 - Without `WithPolicy` every user gets `Policy{TrustDevices: true}`: no

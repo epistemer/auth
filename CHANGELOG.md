@@ -6,13 +6,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendment A53, in the root module.
+Amendments A53 and A54, in the root module.
 
 ### Added
 - `(*Auth).With(dir, sender)` (A53): the same auth with another `Directory` and
   `Sender`, for a call that belongs to a transaction of the app's own: its
   messages wait until the transaction commits, and it finds the users that the
   transaction made.
+- `HashPassword`, `SetHashedPassword` and `HashedPassword` (A54): the slow half
+  of `SetPassword`, done before the app takes a lock or makes the user.
 
 ## [v0.12.0] - 2026-12-25
 

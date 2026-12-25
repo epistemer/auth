@@ -490,6 +490,8 @@ someone else's session.
 ```go
 func (a *Auth) CheckPassword(ctx context.Context, pw string, hints ...string) error
 func (a *Auth) SetPassword(ctx context.Context, id UserID, pw string) error // seeding and admin tools
+func (a *Auth) HashPassword(ctx context.Context, pw string, hints ...string) (HashedPassword, error) // A54
+func (a *Auth) SetHashedPassword(ctx context.Context, id UserID, h HashedPassword) error             // A54
 func (a *Auth) Invite(ctx context.Context, id UserID) (token string, err error)
 func (a *Auth) Factors(ctx context.Context, id UserID) ([]FactorInfo, error)
 func (a *Auth) RemoveFactor(ctx context.Context, s *Session, factorID string) error
@@ -500,6 +502,9 @@ func (a *Auth) Rekey(ctx context.Context) error                   // re-encrypts
 ```
 
 `FactorInfo` has an ID, the method, a label and two times (added, used).
+
+`HashedPassword` (A54) is a judged password and its hash, in memory alone. It
+prints as its name only.
 
 Added by A25:
 
@@ -1207,6 +1212,10 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    hints; a password that is one trivial pattern as a whole; and zxcvbn's
    estimate of its guesses, over the embedded lists and the hints, whose
    score must reach `password.min_score` (A3, ADR 0006).
+   *(A54)* `HashPassword` calls it with the hints that the app gives, and
+   `SetHashedPassword` refuses a password that wasn't judged against the name
+   and every address that the Directory gives for the user, compared without
+   case, width or a phone number's punctuation.
 5. There are no rules about character classes, and no expiry by age.
 
 ### 5.3 Codes and links
@@ -2466,3 +2475,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A50 | 2026-12-23 | §4.3, §5.1.9 | `ReplaceFactors()`, a `FinishOption` for an `Enroll` of a second factor: the user's other factors of the method are removed in the transaction that stores the new one. An app with one authenticator a person had to call `RemoveFactor` after `Finish`; when that was refused (the proof aged past `fresh.window` between the two, or the session ended) or the program stopped, the old authenticator went on signing in. Additive, under neozp D19 |
 | A51 | 2026-12-23 | §4.1, §4.14, §5.1.9, §5.16.21–22 | `Policy.ChangeUnverified`, read with `AllowUnverified`: where an app takes a password alone, a session that isn't verified may change the password or the PIN under §5.1.9's other rules; factors and identities still need a verified one. `KeepTokens()` holds also for a bearer session that the step-up leaves unverified, since its level doesn't rise. Without both, such an app's user can sign in and then neither set a PIN, change the password nor confirm anything |
 | A53 | 2026-12-25 | §4.2 | `(*Auth).With(dir, sender)`: the same auth for a call that belongs to a transaction of the app's own, whose `Directory` reads in it and whose `Sender` holds messages back until it commits. An app that starts a recovery, or sets a new member's password, in the transaction that records it had only the context to carry that transaction to its `Sender`, and a call that forgot it sent at once, also for an action that then failed. Additive, under neozp D19 (A52 is #68's) |
+| A54 | 2026-12-25 | §4.5, §5.2.4 | `HashPassword` and `SetHashedPassword`: the slow half of `SetPassword` before the app takes a lock or makes the user. An app that sets the first password in the transaction that makes the member held its lock on the staff for as long as a hash takes, and for its turn among `password.concurrency`. A password judged without the user's name or an address is refused as the app's mistake. Additive, under neozp D19 |

@@ -3,6 +3,19 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-25: a password hashed before the lock (A54)
+
+- **Found by** a review of an app that sets a new member's password in the
+  transaction that makes them: it hashed while it held its lock on the staff.
+- **Landed:** `HashPassword` and `SetHashedPassword`, the two halves of
+  `SetPassword`, which is made of them now.
+- **Tests:** `hashed_test.go`: the same refusals, a change that ends the sessions
+  and sends the notice, what prints, and a password that was judged without the
+  user's name or phone, or never.
+- **How it got in:** `SetPassword` was made for seeding and admin tools, where
+  nobody waits for it.
+- **Next:** a review by Gemini, after A53's, then a tag of the root module.
+
 ## 2026-12-25: a call inside the app's transaction (A53)
 
 - **Found by** a review of an app whose staff start another member's recovery:

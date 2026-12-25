@@ -43,6 +43,7 @@ var _ interface {
 	AuthPINLength() int
 	AuthPINTries() int
 	AuthSessionMax() int
+	AuthThrottleFirst() time.Duration
 } = (*Serve)(nil)
 
 // The passkey keys load from the environment, the origins as a list.
@@ -104,6 +105,7 @@ func TestDefaults(t *testing.T) {
 		"password.memory":         {s.AuthPasswordMemory(), 64},
 		"password.time":           {s.AuthPasswordTime(), 2},
 		"throttle.free":           {s.AuthThrottleFree(), 5},
+		"throttle.first":          {s.AuthThrottleFirst(), time.Second},
 		"throttle.ceiling":        {s.AuthThrottleCeiling(), 15 * time.Minute},
 		"throttle.window":         {s.AuthThrottleWindow(), time.Hour},
 		"cookie.insecure":         {s.AuthCookieInsecure(), false},
@@ -186,6 +188,7 @@ func TestRanges(t *testing.T) {
 		"PASSWORD_TIME":           {"1", "64", "", "65"},
 		"PASSWORD_CONCURRENCY":    {"1", "", "-1", ""},
 		"THROTTLE_FREE":           {"1", "20", "", "21"},
+		"THROTTLE_FIRST":          {"1s", "24h", "999ms", "25h"},
 		"THROTTLE_CEILING":        {"1m", "24h", "59s", "25h"},
 		"THROTTLE_WINDOW":         {"1m", "24h", "59s", "25h"},
 		"SESSION_MAX":             {"0", "100", "-1", "101"},

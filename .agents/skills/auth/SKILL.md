@@ -5,14 +5,14 @@ description: How to use auth (github.com/epistemer/auth), neozp's authentication
 
 # Using auth
 
-Written for **auth v0.12.0** (2026-12-25), with `authschema/v0.4.0`, `approval/v0.1.0`,
+Written for **auth v0.13.0** (2026-12-25), with `authschema/v0.5.0`, `approval/v0.1.0`,
 `passkey/v0.4.0`, `oidc/v0.3.0` and `apikey/v0.2.0`, cfgx, i18n and errors. Look
 at the version in the app's go.mod; if it's newer, read the repo's
 CHANGELOG.md. The source is `https://github.com/epistemer/auth`; docs/interface.md is the
 full contract, §6 its examples, and `examples/shop` a whole app with an
 end-to-end test. Load the `cfgx` and `errors` skills too.
 
-Release tags this skill is written for: `v0.12.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.4.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
+Release tags this skill is written for: `v0.13.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.5.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
 
 ## The model
 
@@ -549,6 +549,13 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   PIN too within `fresh.window`, and a refresh token they copied goes on working
   after the change. Use it only to keep a working client signed in, never on a
   change meant to lock someone out (interface rule 23).
+
+## Added in v0.13.0
+
+- **`throttle.first`** (A52): the first wait of a user after `throttle.free`
+  failures, 1s by default, doubling up to `throttle.ceiling`. Set both the same for
+  one wait. An address's waits always start at a second. A config without
+  `AuthThrottleFirst` gets the default.
 
 ## Out of v0.6
 

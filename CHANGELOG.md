@@ -14,6 +14,19 @@ Amendment A53, in the root module.
   messages wait until the transaction commits, and it finds the users that the
   transaction made.
 
+## [v0.13.0] - 2026-12-25
+
+Amendment A52, in the root module and `authschema`, released together with
+`authschema/v0.5.0`.
+
+### Added
+- The key `throttle.first` (A52), 1s by default and 1s to 24h, as an optional
+  getter `AuthThrottleFirst`: the first wait of a user after `throttle.free`
+  failures, which then doubles up to `throttle.ceiling`. With both the same there
+  is one wait. An address's waits still start at a second, since many people can
+  share one.
+- `authtest.Values.ThrottleFirst`.
+
 ## [v0.12.0] - 2026-12-25
 
 Amendment A51, in the root module.

@@ -47,6 +47,7 @@ type values struct {
 	AuthPasswordTime          int
 	AuthPasswordConcurrency   int
 	AuthThrottleFree          int
+	AuthThrottleFirst         time.Duration
 	AuthThrottleCeiling       time.Duration
 	AuthThrottleWindow        time.Duration
 	AuthCookieInsecure        bool
@@ -498,6 +499,23 @@ var keys = [...]engine.Key[values]{
 		Default: func(v *values) { v.AuthThrottleFree = 5 },
 	},
 	{
+		Path: "auth.throttle.first", Env: "SHOP_AUTH_THROTTLE_FIRST", Flag: "auth-throttle-first",
+		Type: "duration", Desc: "First wait of a user, which then doubles up to the longest", DefaultText: "1s",
+		Set:   func(v *values, raw string) error { return engine.ParseDuration(raw, &v.AuthThrottleFirst) },
+		IsSet: func(v *values) bool { return v.AuthThrottleFirst != 0 },
+		Show:  func(v *values) any { return v.AuthThrottleFirst.String() },
+		Check: func(v *values) error {
+			if err := engine.AtLeast(v.AuthThrottleFirst, 1*time.Second, "1s"); err != nil {
+				return err
+			}
+			if err := engine.AtMost(v.AuthThrottleFirst, 24*time.Hour, "24h0m0s"); err != nil {
+				return err
+			}
+			return nil
+		},
+		Default: func(v *values) { v.AuthThrottleFirst = 1 * time.Second },
+	},
+	{
 		Path: "auth.throttle.ceiling", Env: "SHOP_AUTH_THROTTLE_CEILING", Flag: "auth-throttle-ceiling",
 		Type: "duration", Desc: "Longest wait", DefaultText: "15m0s",
 		Set:   func(v *values, raw string) error { return engine.ParseDuration(raw, &v.AuthThrottleCeiling) },
@@ -871,6 +889,7 @@ func (g *authPasswordGroup) AuthPasswordConcurrency() int {
 // AuthThrottle is the auth.throttle group: Throttling of wrong proofs
 type AuthThrottle interface {
 	AuthThrottleFree() int
+	AuthThrottleFirst() time.Duration
 	AuthThrottleCeiling() time.Duration
 	AuthThrottleWindow() time.Duration
 }
@@ -879,6 +898,11 @@ type authThrottleGroup struct{ r *root }
 
 // AuthThrottleFree returns auth.throttle.free: Failures before waits start
 func (g *authThrottleGroup) AuthThrottleFree() int { return g.r.cur.Load().AuthThrottleFree }
+
+// AuthThrottleFirst returns auth.throttle.first: First wait of a user, which then doubles up to the longest
+func (g *authThrottleGroup) AuthThrottleFirst() time.Duration {
+	return g.r.cur.Load().AuthThrottleFirst
+}
 
 // AuthThrottleCeiling returns auth.throttle.ceiling: Longest wait
 func (g *authThrottleGroup) AuthThrottleCeiling() time.Duration {
@@ -1070,6 +1094,7 @@ type AuthPasswordValues struct {
 // AuthThrottleValues holds the auth.throttle settings, for Test.
 type AuthThrottleValues struct {
 	Free    int
+	First   time.Duration
 	Ceiling time.Duration
 	Window  time.Duration
 }
@@ -1133,6 +1158,7 @@ func (tv *Values) load(v *values) {
 	tv.Auth.Password.Time = v.AuthPasswordTime
 	tv.Auth.Password.Concurrency = v.AuthPasswordConcurrency
 	tv.Auth.Throttle.Free = v.AuthThrottleFree
+	tv.Auth.Throttle.First = v.AuthThrottleFirst
 	tv.Auth.Throttle.Ceiling = v.AuthThrottleCeiling
 	tv.Auth.Throttle.Window = v.AuthThrottleWindow
 	tv.Auth.Cookie.Insecure = v.AuthCookieInsecure
@@ -1180,6 +1206,7 @@ func (tv *Values) store(v *values) {
 	v.AuthPasswordTime = tv.Auth.Password.Time
 	v.AuthPasswordConcurrency = tv.Auth.Password.Concurrency
 	v.AuthThrottleFree = tv.Auth.Throttle.Free
+	v.AuthThrottleFirst = tv.Auth.Throttle.First
 	v.AuthThrottleCeiling = tv.Auth.Throttle.Ceiling
 	v.AuthThrottleWindow = tv.Auth.Throttle.Window
 	v.AuthCookieInsecure = tv.Auth.Cookie.Insecure
@@ -1242,7 +1269,7 @@ type Serve struct {
 // them. The slice is a copy.
 func (c *Serve) Args() []string { return slices.Clone(c.args) }
 
-var keysServe = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42}
+var keysServe = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43}
 
 func newServe(s *engine.Snapshot[values], w *engine.Writer[values], args []string) *Serve {
 	r := &root{cur: s}

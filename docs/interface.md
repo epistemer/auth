@@ -1396,7 +1396,8 @@ the OIDC section add their own.
    buys no extra tries, and an unknown login is counted like a known one.
 2. After `throttle.free` failures, each further failure doubles a wait that
    starts at `throttle.first`, one second by default, and stops at
-   `throttle.ceiling`. Where the two are equal there is one wait. An
+   `throttle.ceiling`, also when `throttle.first` is longer. Where the two are
+   equal there is one wait. An
    address's wait always starts at one second: many people can share an
    address, behind a carrier's NAT, and one who fails would keep the rest
    out (A52).

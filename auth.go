@@ -345,6 +345,27 @@ func New(db *bolt.DB, cfg Config, dir Directory, sender Sender, opts ...Option) 
 	return a, nil
 }
 
+// With is a, but for the Directory it finds users with and the Sender it
+// gives messages to; nil keeps a's. It is for a call that belongs to a
+// transaction of the app's own: a Directory that reads in that transaction,
+// and a Sender that holds the messages back until it commits.
+//
+//	err := a.With(dir.In(tx), mailer.After(tx)).SetPassword(ctx, id, pw)
+//
+// It opens nothing and is cheap, so make one for each transaction. What auth
+// stores is no part of that transaction: a password set in one that then
+// fails stays.
+func (a *Auth) With(dir Directory, sender Sender) *Auth {
+	b := *a
+	if dir != nil {
+		b.dir = dir
+	}
+	if sender != nil {
+		b.sender = sender
+	}
+	return &b
+}
+
 // validate checks every key against interface §4.8's range, and reports
 // them all at once.
 func validate(c Config) error {

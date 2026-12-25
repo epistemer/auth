@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Amendment A53, in the root module.
+
+### Added
+- `(*Auth).With(dir, sender)` (A53): the same auth with another `Directory` and
+  `Sender`, for a call that belongs to a transaction of the app's own: its
+  messages wait until the transaction commits, and it finds the users that the
+  transaction made.
+
 ## [v0.12.0] - 2026-12-25
 
 Amendment A51, in the root module.

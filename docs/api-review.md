@@ -29,6 +29,7 @@ of `go doc -all` against §4's declarations, then each field list and the
 | `WithClaims`, `WithRecorder`, `WithPolicy`, `WithReject`, `WithClock` | as §4.2 | the tests above; `TestWithReject` |
 | `WithFirst` | the first proofs, the same for every login | `TestNewRefusesBadConfig`, `TestFirstProven`, `TestUnknownLoginCode` |
 | `WithMethods` | modules (§4.9); refused before v0.2.0 (A19) | `TestNewRefusesBadConfig` |
+| `With` | A53; another `Directory` and `Sender` on the same store, nil keeps the old | `TestWith` |
 | `WithClientAddr`, `WithClient` | the client behind proxies; outside a request | `TestLoadClient`; the throttle tests |
 
 ## Flows (§4.3)

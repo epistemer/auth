@@ -58,6 +58,15 @@ a, err := auth.New(db, cfg, dir, mailer,
 )
 ```
 
+**In a transaction of the app's own** (staff start a member's recovery, or a
+new member gets a password with the row that makes them), call auth
+`With` two values that know the transaction (unreleased, A53):
+`a.With(dir.In(tx), mailer.After(tx)).SetPassword(ctx, id, pw)`. `dir.In(tx)`
+reads in it, and `mailer.After(tx)` sends once it commits; nil keeps the
+usual one. Never carry a transaction to a `Sender` in the context: a call
+that forgets it sends at once. auth's own store is no part of the
+transaction, so do auth's call last in it.
+
 - `secret` is at least 32 bytes; rotate with `secret_previous`, then
   `Rekey`. `cookie.insecure` is for development only.
 - Without `WithPolicy` every user gets `Policy{TrustDevices: true}`: no

@@ -3,6 +3,22 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-25: a call inside the app's transaction (A53)
+
+- **Found by** a review of an app whose staff start another member's recovery:
+  the app carries its transaction to its `Sender` in the context, and a call
+  that forgets it sends the mail at once, for an action that may still fail.
+- **Landed:** `(*Auth).With(dir, sender)`, the same auth with another
+  `Directory` and `Sender`. The transaction is a value in the app's own two,
+  and nothing travels in a context.
+- **Decided for you:** a copy of `Auth`, and no new parameter or option of the
+  calls: every method works on it, those to come too. `Auth` holds pointers and
+  values that never change after `New`, so a copy is safe and costs nothing.
+- **What it doesn't do:** auth's store is its own bbolt file, so a password set
+  in a transaction that then fails stays. The comment and the skill say so.
+- **Test:** `TestWith`.
+- **Next:** the review by the other model family, then a tag with A52 (#68).
+
 ## 2026-12-25: v0.12.0
 
 - **In it:** A51 (#67), what a password alone may change, below.

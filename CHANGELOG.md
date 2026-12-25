@@ -6,7 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendment A52, in the root module and `authschema`.
+## [v0.13.0] - 2026-12-25
+
+Amendment A52, in the root module and `authschema`, released together with
+`authschema/v0.5.0`.
 
 ### Added
 - The key `throttle.first` (A52), 1s by default and 1s to 24h, as an optional

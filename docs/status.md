@@ -3,6 +3,11 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-25: v0.13.0 and authschema/v0.5.0
+
+- **In them:** A52 (#68), the first wait, below.
+- **Next:** the two tags on the merge commit.
+
 ## 2026-12-25: the first wait is the app's to set (A52)
 
 - **Found by** a review of an app whose rule is "five wrong passwords, then

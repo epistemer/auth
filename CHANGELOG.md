@@ -6,6 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Amendment A52, in the root module and `authschema`.
+
+### Added
+- The key `throttle.first` (A52), 1s by default and 1s to 24h, as an optional
+  getter `AuthThrottleFirst`: the first wait of a user after `throttle.free`
+  failures, which then doubles up to `throttle.ceiling`. With both the same there
+  is one wait. An address's waits still start at a second, since many people can
+  share one.
+- `authtest.Values.ThrottleFirst`.
+
 ## [v0.12.0] - 2026-12-25
 
 Amendment A51, in the root module.

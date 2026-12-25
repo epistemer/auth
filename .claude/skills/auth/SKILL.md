@@ -541,6 +541,13 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   after the change. Use it only to keep a working client signed in, never on a
   change meant to lock someone out (interface rule 23).
 
+## Not released yet
+
+- **`throttle.first`** (A52): the first wait of a user after `throttle.free`
+  failures, 1s by default, doubling up to `throttle.ceiling`. Set both the same for
+  one wait. An address's waits always start at a second. A config without
+  `AuthThrottleFirst` gets the default.
+
 ## Out of v0.6
 
 A breach-corpus lookup, drawing QR codes (ui's `components.QR`), an API key's

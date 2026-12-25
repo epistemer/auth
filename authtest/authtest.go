@@ -145,6 +145,7 @@ type Values struct {
 	CookieInsecure         bool
 	TrustedOrigins         []string
 	SessionMax             int           // §4.14: 0 for no cap
+	ThrottleFirst          time.Duration // §4.14: the first wait
 	ConfirmLifetime        time.Duration // §4.14
 	PINLength, PINTries    int           // §4.14
 }
@@ -164,7 +165,7 @@ func Config(edit ...func(*Values)) auth.Config {
 		CodeLength: 6, CodeLifetime: 5 * time.Minute, CodeTries: 5, CodeResend: time.Minute, CodeHourly: 5,
 		LinkLifetime: 30 * time.Minute, InvitationLifetime: 72 * time.Hour, DeviceLifetime: 2160 * time.Hour,
 		PasswordMinLength: 12, PasswordMinScore: 4, PasswordMemory: 19, PasswordTime: 1, PasswordConcurrency: runtime.NumCPU(),
-		ThrottleFree: 5, ThrottleCeiling: 15 * time.Minute, ThrottleWindow: time.Hour,
+		ThrottleFree: 5, ThrottleCeiling: 15 * time.Minute, ThrottleWindow: time.Hour, ThrottleFirst: time.Second,
 		ConfirmLifetime: 2 * time.Minute, PINLength: 6, PINTries: 5,
 	}
 	for _, e := range edit {
@@ -201,6 +202,7 @@ func (c config) AuthPasswordTime() int                    { return c.v.PasswordT
 func (c config) AuthPasswordConcurrency() int             { return c.v.PasswordConcurrency }
 func (c config) AuthThrottleFree() int                    { return c.v.ThrottleFree }
 func (c config) AuthThrottleCeiling() time.Duration       { return c.v.ThrottleCeiling }
+func (c config) AuthThrottleFirst() time.Duration         { return c.v.ThrottleFirst }
 func (c config) AuthThrottleWindow() time.Duration        { return c.v.ThrottleWindow }
 func (c config) AuthCookieInsecure() bool                 { return c.v.CookieInsecure }
 func (c config) AuthTrustedOrigins() []string             { return slices.Clone(c.v.TrustedOrigins) }

@@ -258,7 +258,7 @@ func (a *Auth) count(s subject) (*attempt, error) {
 				rec.Failures++
 			}
 			rec.Last = now
-			if d := a.backoff(rec.Failures); d > 0 {
+			if d := a.backoff(c.kind, rec.Failures); d > 0 {
 				rec.Until = max(rec.Until, now+int64(d))
 			}
 			rec.Seq++
@@ -287,18 +287,25 @@ func (a *Auth) expire(c *storepb.Counter, now int64) {
 	}
 }
 
-// backoff is the wait after n failures: none up to throttle.free, then one
-// second, doubling with each failure, up to throttle.ceiling (§5.8.2).
-func (a *Auth) backoff(n uint32) time.Duration {
+// backoff is the wait after n failures of one kind of counter: none up to
+// throttle.free, then throttle.first, doubling with each failure, up to
+// throttle.ceiling (§5.8.2). An address's waits start at a second whatever
+// throttle.first is: many people can share one, behind a carrier's NAT, and
+// one of them who fails would keep the rest out (A52).
+func (a *Auth) backoff(kind string, n uint32) time.Duration {
 	free, ceiling := uint32(a.cfg.AuthThrottleFree()), a.cfg.AuthThrottleCeiling()
 	if n < free {
 		return 0
 	}
-	// time.Second<<34 overflows: past 2^30 seconds every ceiling is reached.
-	if n-free >= 30 {
-		return ceiling
+	wait := time.Second
+	if kind != counterAddr {
+		wait = a.throttleFirst()
 	}
-	return min(time.Second<<(n-free), ceiling)
+	// The ceiling is reached long before a doubling could overflow.
+	for ; n > free && wait < ceiling; n-- {
+		wait *= 2
+	}
+	return min(wait, ceiling)
 }
 
 // succeed records that the attempt's proof was right (§5.8.5). The user's
@@ -350,7 +357,7 @@ func (a *Auth) release(at *attempt, clear bool) error {
 				rec.Failures, rec.Last, rec.Until = b.Failures, b.Last, b.Until
 			case rec.Failures > 0:
 				rec.Failures--
-				rec.Until = min(rec.Until, now+int64(a.backoff(rec.Failures)))
+				rec.Until = min(rec.Until, now+int64(a.backoff(c.kind, rec.Failures)))
 			}
 			if rec.Failures == 0 && rec.Until <= now {
 				if err := store.Delete(tx, store.Throttle, c.key); err != nil {

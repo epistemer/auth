@@ -211,8 +211,9 @@ type Client struct {
 }
 
 type Policy struct {
-	AllowUnverified bool // Finish may issue an unverified session
-	TrustDevices    bool // a registered device stands for the second proof
+	AllowUnverified  bool // Finish may issue an unverified session
+	ChangeUnverified bool // *(A51)* and it may change the password or the PIN on a fresh proof
+	TrustDevices     bool // a registered device stands for the second proof
 }
 ```
 
@@ -962,8 +963,8 @@ func Replace(id SessionID) FinishOption // SignIn: end this session of the user'
 func Forget(id DeviceID) FinishOption   // A44: SignIn: forget this registered device of the user's, unless the new session uses it
 var ErrSessionLimit // Conflict: the user holds session.max live sessions
 
-// A41. A step-up or confirmation of a verified bearer session that keeps its tokens.
-func KeepTokens() FinishOption // StepUp, Confirm: Result.Access and Result.Refresh stay empty on a verified bearer session; any other gets new tokens
+// A41, A51. A step-up or confirmation of a bearer session that keeps its tokens.
+func KeepTokens() FinishOption // StepUp, Confirm: Result.Access and Result.Refresh stay empty on a bearer session that was verified, or that this leaves unverified (A51); one that this verifies, and a cookie session, get new ones
 
 // A37. Ends the bearer session a refresh token belongs to.
 func (a *Auth) SignOutRefresh(ctx context.Context, refresh string) error
@@ -1165,7 +1166,10 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    the new one: a refused or failed `Finish` removes none, and an old one
    never outlives the new (A50). Each removal is a `factor.removed` event
    with reason `replaced`; the recovery codes stay. A method at its limit
-   refuses the `Enroll` as before.
+   refuses the `Enroll` as before. Where the policy has `AllowUnverified`
+   and `ChangeUnverified`, an unverified session may change the password or
+   the PIN, with the same fresh proof as a verified one (A51); a factor or an
+   identity never.
 10. Finishing `Recover`, or changing a password, ends all the user's sessions
     but the one that made the change, forgets their devices, and sends
     `MsgPasswordChanged`. Adding and removing a factor send `MsgFactorAdded`
@@ -1855,7 +1859,8 @@ proves anything.
 
 21. `Finish` of a `StepUp` or `Confirm` flow with `KeepTokens()` leaves the
     session's token, generation and token records as they are, when the
-    session is a bearer session that is verified when `Finish` runs, even
+    session is a bearer session that is verified when `Finish` runs, or
+    that this step-up leaves unverified *(A51)*, even
     if another step-up verified it after this flow started (that step-up
     gave it new tokens already). The proofs are added, the confirmation
     is made (rule 2) and `Result.Access` and `Result.Refresh` are empty:
@@ -2446,3 +2451,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A48 | 2026-12-19 | §4.16 | `accesspg`: `(*Access).Pooled()` returns a `Pooled` with `Can` and `Check(ctx, id, p)` reading through the pool, the two methods `handlers/authguard` asks of a permission store, so an app that keeps its groups in PostgreSQL can guard routes and API keys with authguard. Asked for by zaynpay, whose groups are in accesspg (its R0 postmortem, finding 7). Additive, under neozp D19 |
 | A49 | 2026-12-22 | §4.16, §5.10.4, §5.10.15 | `accesspg`: `WithLastMember(check)`, an `Option` of `New`, and its type `LastMember`. An app that keeps somebody in charge by its own rule (at least one active person who can manage the staff, in any group) checks it in the same transaction; with the option, that check, told which groups the member leaves, decides whether root's last member may leave root or be removed, in place of the built-in refusal, so an app can move everybody out of root once its own rule holds. Without it nothing changes. Changes invariant 4 for apps that pass the option, so decided by epistemer (2026-12-22, option 1 of auth#58). Asked for by an app whose first owner couldn't leave root after others managed the staff. Additive |
 | A50 | 2026-12-23 | §4.3, §5.1.9 | `ReplaceFactors()`, a `FinishOption` for an `Enroll` of a second factor: the user's other factors of the method are removed in the transaction that stores the new one. An app with one authenticator a person had to call `RemoveFactor` after `Finish`; when that was refused (the proof aged past `fresh.window` between the two, or the session ended) or the program stopped, the old authenticator went on signing in. Additive, under neozp D19 |
+| A51 | 2026-12-23 | §4.1, §4.14, §5.1.9, §5.16.21–22 | `Policy.ChangeUnverified`, read with `AllowUnverified`: where an app takes a password alone, a session that isn't verified may change the password or the PIN under §5.1.9's other rules; factors and identities still need a verified one. `KeepTokens()` holds also for a bearer session that the step-up leaves unverified, since its level doesn't rise. Without both, such an app's user can sign in and then neither set a PIN, change the password nor confirm anything |

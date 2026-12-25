@@ -6,6 +6,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.12.0] - 2026-12-25
+
+Amendment A51, in the root module.
+
+### Added
+- `Policy.ChangeUnverified` (A51): with `AllowUnverified`, a session that isn't
+  verified may change the user's password or PIN on a fresh proof. For an app
+  that takes a password alone. Off by default, and never for a factor or an
+  identity; a user with an enrolled second factor still has to prove it.
+
+### Changed
+- `KeepTokens()` (A51) also keeps the tokens of a bearer session that isn't
+  verified and that the step-up leaves so. A step-up that verifies a session
+  still gives new tokens.
+
 ## [v0.11.0] - 2026-12-23
 
 Amendment A50, in the root module.

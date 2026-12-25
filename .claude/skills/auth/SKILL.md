@@ -5,14 +5,14 @@ description: How to use auth (github.com/epistemer/auth), neozp's authentication
 
 # Using auth
 
-Written for **auth v0.11.0** (2026-12-23), with `authschema/v0.4.0`, `approval/v0.1.0`,
+Written for **auth v0.12.0** (2026-12-25), with `authschema/v0.4.0`, `approval/v0.1.0`,
 `passkey/v0.4.0`, `oidc/v0.3.0` and `apikey/v0.2.0`, cfgx, i18n and errors. Look
 at the version in the app's go.mod; if it's newer, read the repo's
 CHANGELOG.md. The source is `https://github.com/epistemer/auth`; docs/interface.md is the
 full contract, §6 its examples, and `examples/shop` a whole app with an
 end-to-end test. Load the `cfgx` and `errors` skills too.
 
-Release tags this skill is written for: `v0.11.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.4.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
+Release tags this skill is written for: `v0.12.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.4.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
 
 ## The model
 
@@ -154,7 +154,7 @@ res.Write(w) // session and device cookies; clears the flow cookie
   password and makes no session.
 - **Invitation:** `Invite(ctx, id)` returns the token and sends
   `MsgInvitation`; `Accept` then `Finish` with `NewPassword`.
-- **Enroll** (needs a verified session and a proof within `fresh.window` (of a second method once the user has an enrolled second factor)):
+- **Enroll** (needs a verified session, except as `Policy.ChangeUnverified` says, and a proof within `fresh.window` (of a second method once the user has an enrolled second factor)):
   `Enroll(ctx, sess, auth.MethodTOTP)`; `Challenge` returns
   `TOTP.Secret` and `TOTP.URI` (the app draws the QR code); one code
   proves it. The first factor's `Finish` returns `res.RecoveryCodes`:
@@ -493,7 +493,7 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
 ## Added in v0.8.0
 
 - **`KeepTokens()`** on the `Finish` of a `StepUp` or `Confirm`: a bearer
-  session already verified keeps its tokens, and `Result.Access`/`Refresh`
+  session whose level stays as it was keeps its tokens, and `Result.Access`/`Refresh`
   stay empty (other sessions still get new ones). Don't use it on a
   password or PIN change meant to lock a thief out (interface rule 23).
 - **`SignUp(id, c)`** with `NewPassword` on the `Finish` of a ready
@@ -524,6 +524,22 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   takes the place of the user's others of its method in one transaction. Use
   it for "replace my authenticator"; never `Finish` and then `RemoveFactor`,
   whose refusal would leave the old one signing in.
+
+## Added in v0.12.0
+
+- **`Policy.ChangeUnverified`** (A51), read with `AllowUnverified`: a session
+  that isn't verified may change the password or the PIN on a fresh proof. Set
+  it where customers sign in with a password alone, or they can never set a
+  PIN or change the password (`ErrNotVerified`). Never for staff. Factors and
+  identities still need a verified session, and a user with an enrolled second
+  factor still has to prove it.
+- **`KeepTokens()`** (A51) also keeps the tokens of an unverified bearer session
+  that the step-up leaves unverified. A step-up that verifies the session still
+  returns new tokens: always send on what `Finish` returned. The kept tokens
+  carry the fresh proof, so a thief who copied them can change the password or
+  PIN too within `fresh.window`, and a refresh token they copied goes on working
+  after the change. Use it only to keep a working client signed in, never on a
+  change meant to lock someone out (interface rule 23).
 
 ## Out of v0.6
 

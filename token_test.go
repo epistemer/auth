@@ -457,6 +457,49 @@ func TestBearerMalformed(t *testing.T) {
 	}
 }
 
+// Rule 23 of interface §5.16: after a change made with KeepTokens, a copied
+// refresh token goes on working. Whoever refreshes first holds the session, and
+// the other copy's next use, past the grace, is reuse and ends it.
+func TestACopiedRefreshTokenAfterAKeptChange(t *testing.T) {
+	alone := func(context.Context, User) Policy { return Policy{AllowUnverified: true, ChangeUnverified: true} }
+	k := newBearerKit(t, WithPolicy(alone))
+	res := bearerSignIn(t, k)
+	ctx := withSession(k.ctx, res.Session)
+	k.clock.advance(5 * time.Minute)
+	up, err := k.StepUp(ctx, res.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Prove(ctx, up.Token, Password(goodPassword)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Finish(ctx, up.Token, KeepTokens()); err != nil {
+		t.Fatal(err)
+	}
+	change, err := k.Enroll(ctx, res.Session, MethodPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Finish(ctx, change.Token, NewPassword(newPassword)); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := k.Refresh(k.ctx, res.Refresh)
+	if err != nil {
+		t.Fatalf("the first copy after the change: %v", err)
+	}
+	if code, _ := k.api(t, first.Access); code != 200 {
+		t.Fatalf("its access token: %d", code)
+	}
+	k.clock.advance(time.Minute)
+	if _, err := k.Refresh(k.ctx, res.Refresh); !errors.Is(err, ErrNoSession) {
+		t.Errorf("the other copy: %v, want ErrNoSession", err)
+	}
+	if code, _ := k.api(t, first.Access); code != http.StatusUnauthorized {
+		t.Errorf("the session after the reuse: %d", code)
+	}
+}
+
 // A41: KeepTokens finishes a step-up of a verified bearer session without
 // new tokens, so requests already in flight with the old ones still pass;
 // a step-up that verifies the session rotates them whatever it asks.
@@ -504,6 +547,104 @@ func TestBearerStepUpKeepsTokens(t *testing.T) {
 	}
 	if next, err := k.Refresh(k.ctx, verified.Refresh); err != nil || next.Access == "" {
 		t.Errorf("the refresh token after a kept confirmation: %+v %v", next, err)
+	}
+}
+
+// A51: where the policy lets a password alone sign in and change the
+// password and the PIN, a session keeps its tokens through a step-up, a
+// confirmation and both changes, and stays unverified. A thing a second method
+// guards stays closed to it, and a policy that doesn't say so changes nothing.
+func TestAPasswordAloneChangesPasswordAndPIN(t *testing.T) {
+	alone := func(context.Context, User) Policy { return Policy{AllowUnverified: true, ChangeUnverified: true} }
+	k := newBearerKit(t, WithPolicy(alone))
+	res := bearerSignIn(t, k)
+	other := bearerSignIn(t, k)
+	ctx := withSession(k.ctx, res.Session)
+	finish := func(f Flow, err error, p Proof, opts ...FinishOption) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p != nil {
+			if _, err := k.Prove(ctx, f.Token, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if r, err := k.Finish(ctx, f.Token, opts...); err != nil || r.Access != "" || r.Refresh != "" {
+			t.Fatalf("Finish: %+v %v, want the tokens kept", r, err)
+		}
+		if code, _ := k.api(t, res.Access); code != 200 {
+			t.Fatalf("the access token afterwards: %d", code)
+		}
+	}
+	k.clock.advance(5 * time.Minute)
+	f, err := k.StepUp(ctx, res.Session)
+	finish(f, err, Password(goodPassword), KeepTokens())
+	f, err = k.Enroll(ctx, res.Session, MethodPIN)
+	finish(f, err, nil, NewPIN("482915"))
+	f, err = k.Confirm(ctx, res.Session, "pay order 42")
+	finish(f, err, PIN("482915"), KeepTokens())
+	if err := k.Spend(ctx, res.Session, "pay order 42"); err != nil {
+		t.Errorf("spend: %v", err)
+	}
+	f, err = k.Enroll(ctx, res.Session, MethodPassword)
+	finish(f, err, nil, NewPassword(newPassword))
+	if code, _ := k.api(t, other.Access); code != http.StatusUnauthorized {
+		t.Errorf("the other session after the password changed: %d", code)
+	}
+	if _, err := k.Enroll(ctx, res.Session, MethodTOTP); !errors.Is(err, ErrNotVerified) {
+		t.Errorf("enrolling a factor: %v, want ErrNotVerified", err)
+	}
+	if next, err := k.Refresh(k.ctx, res.Refresh); err != nil || next.Session.Verified {
+		t.Errorf("the refresh token afterwards: %+v %v, want a session still unverified", next, err)
+	}
+
+	// The password's proof grows old as for any session.
+	k.clock.advance(11 * time.Minute)
+	if _, err := k.Enroll(ctx, res.Session, MethodPIN); !errors.Is(err, ErrStale) {
+		t.Errorf("a change with an old proof: %v, want ErrStale", err)
+	}
+	strict := newBearerKit(t)
+	res = bearerSignIn(t, strict)
+	if _, err := strict.Enroll(withSession(strict.ctx, res.Session), res.Session, MethodPIN); !errors.Is(err, ErrNotVerified) {
+		t.Errorf("without the policy: %v, want ErrNotVerified", err)
+	}
+}
+
+// A51: a password alone never changes anything for a user with an enrolled
+// second factor, and a session left from when the policy took a password alone
+// changes nothing once it doesn't.
+func TestAPasswordAloneChangesNothingElse(t *testing.T) {
+	pol := Policy{AllowUnverified: true, ChangeUnverified: true}
+	k := newBearerKit(t, WithPolicy(func(context.Context, User) Policy { return pol }))
+	res := bearerSignIn(t, k)
+	ctx := withSession(k.ctx, res.Session)
+	open, err := k.Enroll(ctx, res.Session, MethodPIN)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pol.AllowUnverified = false
+	if _, err := k.Enroll(ctx, res.Session, MethodPassword); !errors.Is(err, ErrNotVerified) {
+		t.Errorf("a policy without AllowUnverified: %v, want ErrNotVerified", err)
+	}
+	if _, err := k.Finish(ctx, open.Token, NewPIN("482915")); !errors.Is(err, ErrNotVerified) {
+		t.Errorf("finishing what the earlier policy allowed: %v, want ErrNotVerified", err)
+	}
+	pol.AllowUnverified = true
+
+	open, err = k.Enroll(ctx, res.Session, MethodPIN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.addTOTP(t, "u1", "phone")
+	for _, m := range []string{MethodPassword, MethodPIN} {
+		if _, err := k.Enroll(ctx, res.Session, m); !errors.Is(err, ErrStale) {
+			t.Errorf("changing the %s with a factor enrolled: %v, want ErrStale", m, err)
+		}
+	}
+	if _, err := k.Finish(ctx, open.Token, NewPIN("482915")); !errors.Is(err, ErrStale) {
+		t.Errorf("finishing after a factor was enrolled: %v, want ErrStale", err)
 	}
 }
 

@@ -261,7 +261,7 @@ func (a *Auth) Unlink(ctx context.Context, s *Session, identityID string) error 
 	if err != nil {
 		return err
 	}
-	if err := a.mayChange(sess, u); err != nil {
+	if err := a.mayChange(ctx, sess, u, method); err != nil {
 		a.record(ctx, Event{Kind: "factor.refused", User: u.ID, Session: s.ID, Method: method, Reason: reasonOf(err)})
 		return err
 	}
@@ -277,7 +277,7 @@ func (a *Auth) Unlink(ctx context.Context, s *Session, identityID string) error 
 			}
 			return err
 		}
-		if err := a.mayChangeTx(tx, cur, u.ID); err != nil {
+		if err := a.mayChangeTx(tx, cur, u.ID, false); err != nil {
 			return err
 		}
 		if store.B(tx, store.Credentials).Get(key) == nil {

@@ -53,7 +53,8 @@ var enrollable = map[string]bool{MethodPassword: true, MethodTOTP: true, MethodR
 // Enroll starts a flow that adds a factor, or changes the password, for the
 // session's user. It needs a verified session and a proof made within
 // fresh.window; for a user with an enrolled second factor that proof must
-// be of a second method (§5.1.9). It is bound to the session.
+// be of a second method (§5.1.9). Policy.ChangeUnverified lets a session that
+// isn't verified change the password or the PIN. It is bound to the session.
 func (a *Auth) Enroll(ctx context.Context, s *Session, method string) (Flow, error) {
 	if s == nil {
 		return Flow{}, ErrNoSession
@@ -120,7 +121,8 @@ func (a *Auth) liveSession(ctx context.Context, s *Session) (*storepb.Session, U
 	return sess, u, nil
 }
 
-// mayChange applies §5.1.9 to a session: verified, with a proof made within
+// mayChange applies §5.1.9 to a session: verified, unless unverifiedChanges
+// lets it change method without, and with a proof made within
 // fresh.window, which for a user with an enrolled second factor must be of
 // a second method that still counts for them (an enrolled factor or a
 // recovery code: never a device, a password, or a code to an address).

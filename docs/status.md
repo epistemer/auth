@@ -3,6 +3,12 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-25: v0.12.0
+
+- **In it:** A51 (#67), what a password alone may change, below.
+- **The nested modules** have no change of their own, so no tag.
+- **Next:** the tag `v0.12.0` on the merge commit.
+
 ## 2026-12-23: what a password alone may change (A51)
 
 - **Found by** a review of an app with bearer sessions whose staff can let
@@ -26,7 +32,10 @@ taken for you, what's next, and what's waiting on you.
   whose customers have no second proof at all: §5.1.9 refused them for ever.
   `KeepTokens` (A41) was made for a session already verified, and no test
   finished a step-up with it on one that isn't.
-- **Next:** a release tag of the root module.
+- **Second review (Gemini Neon):** nothing holds. The warning of rule 23, that
+  whoever copied the kept tokens gains what the step-up proved, was in the
+  interface and not in `KeepTokens`' comment nor whole in the skill. Both say it now.
+- **Next:** v0.12.0.
 
 ## 2026-12-23: v0.11.0
 

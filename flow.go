@@ -159,8 +159,11 @@ type finishOptions struct {
 // and Result.Refresh are empty. It suits a client that sends requests side
 // by side and confirms an action mid-way, where new tokens would turn away
 // the requests in flight. The kept tokens gain what the step-up proved, as
-// the new ones would have (interface §5.1.12, A41). A cookie session, or a
-// bearer session the step-up verifies, ignores it and gets new tokens.
+// the new ones would have (interface §5.1.12, A41). So somebody who copied
+// them gains it too, and a refresh token they copied goes on working after a
+// change of the password or PIN: don't use it where the change is to lock
+// such a person out (rule 23 of §5.16). A cookie session, or a bearer session
+// the step-up verifies, ignores it and gets new tokens.
 func KeepTokens() FinishOption { return func(o *finishOptions) { o.keepTokens = true } }
 
 // NewPassword sets the password a Recover, an Accept or an Enroll of the

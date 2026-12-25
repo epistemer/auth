@@ -3,6 +3,24 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-25: calls inside an app's transaction (A53, A54)
+
+- **Found by** a review of an app that sends staff mails from inside its database
+  transactions. It carried the transaction to its Sender in the context, and
+  whoever forgot to put it there got a mail for an action that then failed. A
+  first password was hashed while the app held its lock on the staff.
+- **Landed:** `With(dir, sender)`, the same Auth over another Directory and
+  Sender, and `HashPassword` with `SetHashedPassword`.
+- **Tests:** `with_test.go`: a member that only the transaction sees, the
+  messages held back, the app's own Auth untouched, the counters shared, and a
+  hashed password that wasn't judged against its user.
+- **How it got in:** a Directory and a Sender are given once, to `New`, and get a
+  context with each call. Nothing in the interface said what an app with a
+  transaction does, so the context was the only way through.
+- **Decided for you:** `With` changes those two and nothing else. A Claimer or a
+  policy that has to read in the transaction would be a further amendment.
+- **Next:** a review by Gemini, then a tag of the root module.
+
 ## 2026-12-25: the first wait is the app's to set (A52)
 
 - **Found by** a review of an app whose rule is "five wrong passwords, then

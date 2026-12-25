@@ -353,6 +353,26 @@ if p.Action != "pricing.publish" { tx.Rollback(ctx); return errWrongAction }
   admin's answer to a lost phone).
 - `SetPassword` (seeding, admin tools), `CheckPassword` (strength, with
   hints such as the login).
+- **In a transaction of the app's** (A53): `a.With(dir, sender)` is the same
+  Auth with a `Directory` that reads in it and a `Sender` that holds each
+  message back until it commits. Pass the transaction so, as a value, and never
+  in the context: a call that forgets it sends a mail for an action that then
+  failed. auth's own store isn't part of the transaction. What was stored stays
+  when it fails, so make the auth call the last step.
+
+  ```go
+  err := db.Run(ctx, func(tx Tx) error {
+  	id, err := members.Insert(ctx, tx, email, name)
+  	if err != nil {
+  		return err
+  	}
+  	return a.With(memberDirectory{tx}, mailAfter{tx}).SetPassword(ctx, id, pw)
+  })
+  ```
+- **Under a lock** (A54): `HashPassword(ctx, pw, name, email, phone)` judges and
+  hashes before the lock, and `SetHashedPassword(ctx, id, h)` stores it. Give it
+  the name and every address as the `Directory` will: one that is missing is an
+  error of the app's, and nothing is set.
 - **Deleting a user:** remove or disable them in the `Directory` first,
   then `ac.RemoveUser`, then `a.DeleteUser`. The other order lets a
   recovery started in between set a password again.

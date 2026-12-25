@@ -6,7 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendment A52, in the root module and `authschema`.
+Amendment A52, in the root module and `authschema`, and A53 and A54, in the root
+module.
 
 ### Added
 - The key `throttle.first` (A52), 1s by default and 1s to 24h, as an optional
@@ -15,6 +16,12 @@ Amendment A52, in the root module and `authschema`.
   is one wait. An address's waits still start at a second, since many people can
   share one.
 - `authtest.Values.ThrottleFirst`.
+- `(*Auth).With(dir, sender)` (A53): the same Auth over another Directory and
+  Sender. An app that calls auth inside a transaction of its database gives it a
+  Directory that reads in the transaction and a Sender that waits for the
+  commit, as values, where they had to travel in the context.
+- `HashPassword`, `SetHashedPassword` and `HashedPassword` (A54): the slow half
+  of `SetPassword`, done before the app takes a lock or makes the user.
 
 ## [v0.12.0] - 2026-12-25
 

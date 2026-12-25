@@ -345,6 +345,34 @@ func New(db *bolt.DB, cfg Config, dir Directory, sender Sender, opts ...Option) 
 	return a, nil
 }
 
+// With returns the same Auth over another Directory and Sender, for the calls
+// that belong to a transaction of the app's (A53). Everything else is shared:
+// the store, the config, the options and the limits on guessing. Make one for
+// the transaction and drop it with it:
+//
+//	err := app.InTx(ctx, func(tx *sql.Tx) error {
+//		id, err := members.Insert(ctx, tx, email)
+//		if err != nil {
+//			return err
+//		}
+//		return a.With(directory{tx}, mailAfter{tx}).SetPassword(ctx, id, pw)
+//	})
+//
+// There the Directory finds a member that the transaction made, and the Sender
+// holds a message back until the transaction commits. What auth stores is in a
+// store of its own, and stays when the transaction fails. A nil dir or sender
+// keeps the one that a has.
+func (a *Auth) With(dir Directory, sender Sender) *Auth {
+	b := *a
+	if dir != nil {
+		b.dir = dir
+	}
+	if sender != nil {
+		b.sender = sender
+	}
+	return &b
+}
+
 // validate checks every key against interface §4.8's range, and reports
 // them all at once.
 func validate(c Config) error {

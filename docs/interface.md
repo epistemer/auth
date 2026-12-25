@@ -485,6 +485,8 @@ someone else's session.
 ```go
 func (a *Auth) CheckPassword(ctx context.Context, pw string, hints ...string) error
 func (a *Auth) SetPassword(ctx context.Context, id UserID, pw string) error // seeding and admin tools
+func (a *Auth) HashPassword(ctx context.Context, pw string, hints ...string) (HashedPassword, error) // A54
+func (a *Auth) SetHashedPassword(ctx context.Context, id UserID, h HashedPassword) error             // A54
 func (a *Auth) Invite(ctx context.Context, id UserID) (token string, err error)
 func (a *Auth) Factors(ctx context.Context, id UserID) ([]FactorInfo, error)
 func (a *Auth) RemoveFactor(ctx context.Context, s *Session, factorID string) error
@@ -495,6 +497,23 @@ func (a *Auth) Rekey(ctx context.Context) error                   // re-encrypts
 ```
 
 `FactorInfo` has an ID, the method, a label and two times (added, used).
+
+Added by A53:
+
+```go
+// With returns the same Auth over another Directory and Sender; nil keeps the
+// one there is.
+func (a *Auth) With(dir Directory, sender Sender) *Auth
+```
+
+An app that makes a member and sets their password in one transaction of its
+database gives `With` a Directory that reads in that transaction, and a Sender
+that holds each message back until it commits. Everything else is shared, the
+counters of §5.8 too. auth's own store is no part of the transaction: what a
+call stored stays when the transaction fails, under an ID that the app then has
+nobody for.
+
+`HashedPassword` is a judged password and its hash. It prints as its name only.
 
 Added by A25:
 
@@ -1203,6 +1222,10 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    hints; a password that is one trivial pattern as a whole; and zxcvbn's
    estimate of its guesses, over the embedded lists and the hints, whose
    score must reach `password.min_score` (A3, ADR 0006).
+   *(A54)* `HashPassword` calls it with the hints that the app gives, and
+   `SetHashedPassword` refuses a password that wasn't judged against the name
+   and every address that the Directory gives for the user, compared without
+   case, width or a phone number's punctuation.
 5. There are no rules about character classes, and no expiry by age.
 
 ### 5.3 Codes and links
@@ -2458,3 +2481,5 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A50 | 2026-12-23 | §4.3, §5.1.9 | `ReplaceFactors()`, a `FinishOption` for an `Enroll` of a second factor: the user's other factors of the method are removed in the transaction that stores the new one. An app with one authenticator a person had to call `RemoveFactor` after `Finish`; when that was refused (the proof aged past `fresh.window` between the two, or the session ended) or the program stopped, the old authenticator went on signing in. Additive, under neozp D19 |
 | A51 | 2026-12-23 | §4.1, §4.14, §5.1.9, §5.16.21–22 | `Policy.ChangeUnverified`, read with `AllowUnverified`: where an app takes a password alone, a session that isn't verified may change the password or the PIN under §5.1.9's other rules; factors and identities still need a verified one. `KeepTokens()` holds also for a bearer session that the step-up leaves unverified, since its level doesn't rise. Without both, such an app's user can sign in and then neither set a PIN, change the password nor confirm anything |
 | A52 | 2026-12-25 | §4.14, §5.8.2 | `throttle.first`, an optional key: the first wait after `throttle.free` failures of a user or a pair, where it was fixed at a second. An app whose rule is one wait after five failures (`throttle.first` equal to `throttle.ceiling`) could only have it doubling from a second. The address's counter keeps the second: it counts whoever shares the address. Default unchanged. Additive, under neozp D19 |
+| A53 | 2026-12-25 | §4.5 | `(*Auth).With(dir, sender)`: the same Auth over another Directory and Sender, for the calls that belong to a transaction of the app's. An app whose notices must wait for a commit, or whose member is there only inside the transaction, had to carry the transaction in the context to its Directory and Sender, and a call that forgot it sent a message for an action that then failed, with nothing to show it. Additive, under neozp D19 |
+| A54 | 2026-12-25 | §4.5, §5.2.4 | `HashPassword` and `SetHashedPassword`: the slow half of `SetPassword` before the app takes a lock or makes the user. An app that sets the first password in the transaction that makes the member held its lock on the staff for as long as a hash takes, and for its turn among `password.concurrency`. A password judged without the user's name or an address is refused as the app's mistake. Additive, under neozp D19 |

@@ -198,7 +198,7 @@ func TestCodeToAnOldAddressCounts(t *testing.T) {
 	f := k.recovering(t)
 	m := k.ask(t, f, MethodEmailCode, saraMail)
 	k.moves("u1", ChannelEmail, newMail)
-	if _, err := k.Prove(k.ctx, f.Token, EmailCode(m.Code)); !errors.Is(err, ErrBadCode) {
+	if _, err := k.Prove(k.from("192.0.2.1"), f.Token, EmailCode(m.Code)); !errors.Is(err, ErrBadCode) {
 		t.Fatal(err)
 	}
 	sub := userSubject("u1", "192.0.2.1")

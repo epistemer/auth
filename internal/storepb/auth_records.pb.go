@@ -89,8 +89,9 @@ type Factor struct {
 	Channel []byte `protobuf:"bytes,3,opt,name=channel,proto3" json:"channel,omitempty"`
 	// A module's proof that counts as two factors on its own (§5.5.1).
 	Verified bool `protobuf:"varint,4,opt,name=verified,proto3" json:"verified,omitempty"`
-	// The credential a module's proof used, as the SHA-256 of its key, so a
-	// flow can't finish on a credential removed since (review 0027).
+	// The credential a module's proof or an authenticator app's used, as the
+	// SHA-256 of its key, so a flow can't finish on a credential removed since
+	// (review 0027). For a PIN and a recovery code: Credential.edition (A59).
 	Credential    []byte `protobuf:"bytes,5,opt,name=credential,proto3" json:"credential,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -888,11 +889,15 @@ type Credential struct {
 	// The method's identifier for the credential: a passkey's ID, an OIDC
 	// issuer and subject. It is public, not a secret; a method whose
 	// credential is a secret keeps only a hash of it in data.
-	Key           []byte `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
-	Data          []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"` // the method's own record (below for built-in methods)
-	Label         string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
-	Added         int64  `protobuf:"varint,5,opt,name=added,proto3" json:"added,omitempty"`
-	Used          int64  `protobuf:"varint,6,opt,name=used,proto3" json:"used,omitempty"`
+	Key   []byte `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	Data  []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"` // the method's own record (below for built-in methods)
+	Label string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
+	Added int64  `protobuf:"varint,5,opt,name=added,proto3" json:"added,omitempty"`
+	Used  int64  `protobuf:"varint,6,opt,name=used,proto3" json:"used,omitempty"`
+	// A59: random, and new with each PIN and each set of recovery codes, of
+	// which a user has one at one key. A proof names it, so it falls when the
+	// PIN or the set is replaced.
+	Edition       []byte `protobuf:"bytes,7,opt,name=edition,proto3" json:"edition,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -967,6 +972,13 @@ func (x *Credential) GetUsed() int64 {
 		return x.Used
 	}
 	return 0
+}
+
+func (x *Credential) GetEdition() []byte {
+	if x != nil {
+		return x.Edition
+	}
+	return nil
 }
 
 // TOTPData is a TOTP credential's data.
@@ -1237,13 +1249,10 @@ type Link struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Purpose  int32                  `protobuf:"varint,1,opt,name=purpose,proto3" json:"purpose,omitempty"`
 	UserId   string                 `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	FlowHash []byte                 `protobuf:"bytes,3,opt,name=flow_hash,json=flowHash,proto3" json:"flow_hash,omitempty"` // Recover: the flow the link belongs to
+	FlowHash []byte                 `protobuf:"bytes,3,opt,name=flow_hash,json=flowHash,proto3" json:"flow_hash,omitempty"` // Recover: the flow that sent it, until its first use
 	Created  int64                  `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
 	Expires  int64                  `protobuf:"varint,5,opt,name=expires,proto3" json:"expires,omitempty"`
 	Spent    int64                  `protobuf:"varint,6,opt,name=spent,proto3" json:"spent,omitempty"`
-	// The flow's token, sealed under a key derived from the link's own token,
-	// so Follow and Accept return the same flow and the store alone can't.
-	FlowToken []byte `protobuf:"bytes,7,opt,name=flow_token,json=flowToken,proto3" json:"flow_token,omitempty"`
 	// The address the link went to, as Factor.channel.
 	Channel       []byte `protobuf:"bytes,8,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1320,13 +1329,6 @@ func (x *Link) GetSpent() int64 {
 		return x.Spent
 	}
 	return 0
-}
-
-func (x *Link) GetFlowToken() []byte {
-	if x != nil {
-		return x.FlowToken
-	}
-	return nil
 }
 
 func (x *Link) GetChannel() []byte {
@@ -1577,7 +1579,7 @@ const file_auth_records_proto_rawDesc = "" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x14\n" +
 	"\x05email\x18\x03 \x01(\tR\x05email\x12%\n" +
-	"\x0eemail_verified\x18\x04 \x01(\bR\remailVerified\"\x8a\x01\n" +
+	"\x0eemail_verified\x18\x04 \x01(\bR\remailVerified\"\xa4\x01\n" +
 	"\n" +
 	"Credential\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x10\n" +
@@ -1585,7 +1587,8 @@ const file_auth_records_proto_rawDesc = "" +
 	"\x04data\x18\x03 \x01(\fR\x04data\x12\x14\n" +
 	"\x05label\x18\x04 \x01(\tR\x05label\x12\x14\n" +
 	"\x05added\x18\x05 \x01(\x03R\x05added\x12\x12\n" +
-	"\x04used\x18\x06 \x01(\x03R\x04used\"L\n" +
+	"\x04used\x18\x06 \x01(\x03R\x04used\x12\x18\n" +
+	"\aedition\x18\a \x01(\fR\aedition\"L\n" +
 	"\bTOTPData\x12#\n" +
 	"\rsealed_secret\x18\x01 \x01(\fR\fsealedSecret\x12\x1b\n" +
 	"\tlast_step\x18\x02 \x01(\x03R\blastStep\"N\n" +
@@ -1604,17 +1607,16 @@ const file_auth_records_proto_rawDesc = "" +
 	"\x05label\x18\x04 \x01(\tR\x05label\x12\x18\n" +
 	"\acreated\x18\x05 \x01(\x03R\acreated\x12\x12\n" +
 	"\x04used\x18\x06 \x01(\x03R\x04used\x12\x18\n" +
-	"\aexpires\x18\a \x01(\x03R\aexpires\"\xd9\x01\n" +
+	"\aexpires\x18\a \x01(\x03R\aexpires\"\xcc\x01\n" +
 	"\x04Link\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\x05R\apurpose\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x1b\n" +
 	"\tflow_hash\x18\x03 \x01(\fR\bflowHash\x12\x18\n" +
 	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x18\n" +
 	"\aexpires\x18\x05 \x01(\x03R\aexpires\x12\x14\n" +
-	"\x05spent\x18\x06 \x01(\x03R\x05spent\x12\x1d\n" +
-	"\n" +
-	"flow_token\x18\a \x01(\fR\tflowToken\x12\x18\n" +
-	"\achannel\x18\b \x01(\fR\achannel\"u\n" +
+	"\x05spent\x18\x06 \x01(\x03R\x05spent\x12\x18\n" +
+	"\achannel\x18\b \x01(\fR\achannelJ\x04\b\a\x10\bR\n" +
+	"flow_token\"u\n" +
 	"\aCounter\x12\x1a\n" +
 	"\bfailures\x18\x01 \x01(\rR\bfailures\x12\x12\n" +
 	"\x04last\x18\x02 \x01(\x03R\x04last\x12\x14\n" +

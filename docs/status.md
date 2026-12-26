@@ -3,6 +3,22 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-26: flows of their own (A59)
+
+- **Landed:** each use of a recovery link or an invitation has a flow of its own, so
+  a second factor is proved by whoever finishes. A recovery counts as under way for a
+  new user only once its first proof is made. `Finish` refuses a proof by a recovery
+  code or a PIN that was replaced since. `RevokeUser` also ends sign-ins that are
+  under way.
+- **Records:** a PIN and a set of recovery codes have an `edition`, new with each, and
+  a proof names it. A record from before has none, and a proof by it stands until it is
+  replaced. `Link.flow_token` is reserved. Nobody is signed out, and a flow under way
+  goes on.
+- **Tests:** `apart_test.go`. `TestRecoverByLink`, `TestLinkLifecycle`,
+  `TestInviteAccept` and `TestAcceptRecover` held that a second use returns the same
+  flow, and hold now that it doesn't; `TestLinkNotNew`'s recovery makes its first proof.
+- **Next:** a review by Gemini.
+
 ## 2026-12-26: a user's address that changes (A55)
 
 - **Asked by you:** "Add both to auth" (2026-12-26): a code is refused once its

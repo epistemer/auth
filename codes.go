@@ -177,13 +177,9 @@ func (a *Auth) challengeCode(ctx context.Context, token string, hash []byte, rec
 			}
 			cur.LinkHash = linkHash
 			if send {
-				sealed, err := secrets.SealWith(secrets.KeyFromToken([]byte(link), "flow"), []byte(token), linkHash)
-				if err != nil {
-					return err
-				}
 				l := &storepb.Link{
 					Purpose: cur.Purpose, UserId: cur.UserId, FlowHash: hash, Created: now, Expires: expires,
-					FlowToken: sealed, Channel: channelKey(addr),
+					Channel: channelKey(addr),
 				}
 				if err := store.Put(tx, store.Links, linkHash, l); err != nil {
 					return err

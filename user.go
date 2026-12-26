@@ -140,6 +140,27 @@ func dropPending(ctx context.Context, tx *bolt.Tx, id UserID) error {
 	return nil
 }
 
+// dropSignIns removes a user's flows that would end in a new session, in tx.
+// A step-up's flow dies with its session, and a recovery makes none.
+func dropSignIns(ctx context.Context, tx *bolt.Tx, id UserID) error {
+	flows, err := keysOfUser(ctx, tx, store.Flows, id, func(v []byte) (string, error) {
+		var f storepb.Flow
+		if err := proto.Unmarshal(v, &f); err != nil || Purpose(f.Purpose) != PurposeSignIn {
+			return "", err
+		}
+		return f.UserId, nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, k := range flows {
+		if err := store.Delete(tx, store.Flows, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // keysOfUser returns the keys of a bucket's records that belong to a user,
 // in tx.
 func keysOfUser(ctx context.Context, tx *bolt.Tx, bucket []byte, id UserID, owner func(v []byte) (string, error)) ([][]byte, error) {

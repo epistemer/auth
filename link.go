@@ -157,7 +157,9 @@ func (a *Auth) Link(ctx context.Context, token string, id UserID) (Flow, error) 
 
 // newToAuthTx reports whether auth holds nothing for a user: no password
 // or other credential (recovery codes included), no device, no session it
-// hasn't ended (an expired one included), and no link or flow of a recovery or an invitation under way.
+// hasn't ended (an expired one included), no invitation or flow of one under
+// way, and no recovery whose first proof is made. A Recover alone, which needs
+// no more than a login, counts for nothing, nor does the link it sent (A59).
 func (a *Auth) newToAuthTx(tx *bolt.Tx, id UserID) (bool, error) {
 	holds := func(bucket []byte) (bool, error) {
 		found := false
@@ -181,7 +183,7 @@ func (a *Auth) newToAuthTx(tx *bolt.Tx, id UserID) (bool, error) {
 		if err := proto.Unmarshal(v, &l); err != nil {
 			return err
 		}
-		if l.UserId == string(id) && l.Spent == 0 && now < l.Expires {
+		if l.UserId == string(id) && Purpose(l.Purpose) == PurposeAccept && l.Spent == 0 && now < l.Expires {
 			return errFound
 		}
 		return nil
@@ -193,7 +195,7 @@ func (a *Auth) newToAuthTx(tx *bolt.Tx, id UserID) (bool, error) {
 				return err
 			}
 			p := Purpose(f.Purpose)
-			if f.UserId == string(id) && (p == PurposeRecover || p == PurposeAccept) && now < f.Expires {
+			if f.UserId == string(id) && (p == PurposeRecover && len(f.Proofs) > 0 || p == PurposeAccept) && now < f.Expires {
 				return errFound
 			}
 			return nil

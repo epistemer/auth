@@ -6,7 +6,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendment A55, in the root module.
+Amendments A55 and A59, in the root module.
 
 ### Added
 - `(*Auth).AddressChanged(ctx, id, keep)` (A55): for an app to call when a user's
@@ -14,6 +14,16 @@ Amendment A55, in the root module.
   `keep`, forgets the devices and cancels every flow, link and invitation under
   way. Events: `address.changed`, and `session.ended` and `device.removed` with
   reason `address_changed`.
+
+### Changed
+- Each use of a recovery link or an invitation has a flow of its own, so a second
+  factor is proved by whoever finishes (A59). An app that called `Follow` or
+  `Accept` again to get its flow back keeps the flow's token instead.
+- A recovery counts as under way for a new user only once its first proof is made
+  (A59), for `Link` and `SignUp`.
+- `Finish` refuses a proof by a recovery code or a PIN that was replaced since
+  (A59), with `ErrNotReady`.
+- `RevokeUser` also ends sign-ins that are under way (A59).
 
 ### Security
 - A code, a recovery link or an invitation is refused once the address it was

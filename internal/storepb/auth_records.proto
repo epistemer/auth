@@ -28,8 +28,9 @@ message Factor {
   bytes channel = 3;
   // A module's proof that counts as two factors on its own (§5.5.1).
   bool verified = 4;
-  // The credential a module's proof used, as the SHA-256 of its key, so a
-  // flow can't finish on a credential removed since (review 0027).
+  // The credential a module's proof or an authenticator app's used, as the
+  // SHA-256 of its key, so a flow can't finish on a credential removed since
+  // (review 0027). For a PIN and a recovery code: Credential.edition (A59).
   bytes credential = 5;
 }
 
@@ -146,6 +147,10 @@ message Credential {
   string label = 4;
   int64 added = 5;
   int64 used = 6;
+  // A59: random, and new with each PIN and each set of recovery codes, of
+  // which a user has one at one key. A proof names it, so it falls when the
+  // PIN or the set is replaced.
+  bytes edition = 7;
 }
 
 // TOTPData is a TOTP credential's data.
@@ -185,13 +190,12 @@ message Device {
 message Link {
   int32 purpose = 1;
   string user_id = 2;
-  bytes flow_hash = 3; // Recover: the flow the link belongs to
+  bytes flow_hash = 3; // Recover: the flow that sent it, until its first use
   int64 created = 4;
   int64 expires = 5;
   int64 spent = 6;
-  // The flow's token, sealed under a key derived from the link's own token,
-  // so Follow and Accept return the same flow and the store alone can't.
-  bytes flow_token = 7;
+  reserved 7; // until A59: the token of the one flow all its uses shared
+  reserved "flow_token";
   // The address the link went to, as Factor.channel.
   bytes channel = 8;
 }

@@ -149,7 +149,8 @@ res.Write(w) // session and device cookies; clears the flow cookie
   the app puts `Message.Token` in a URL. The link's GET renders a POST form
   holding the link (`no-store`, `no-referrer`) and writes nothing; only the
   POST calls `Follow` (A29, neozp D10: mail scanners fetch GETs). `Accept`
-  the same. A user with an enrolled factor must prove it after
+  the same. Each call starts a flow of its own (A59, new after v0.13.0): call it
+  once and keep the flow in its cookie. A user with an enrolled factor must prove it after
   the link (`flow.Offers`). `Finish(..., auth.NewPassword(pw))` sets the
   password and makes no session.
 - **Invitation:** `Invite(ctx, id)` returns the token and sends
@@ -358,7 +359,8 @@ if p.Action != "pricing.publish" { tx.Rollback(ctx); return errWrongAction }
   sessions, forgets the devices and cancels every code, link and invitation under
   way. `keep` is the ID of the session that made the change; pass `""` when
   staff made it. It sends nothing: tell the old address yourself. Don't build it
-  from `RevokeUser` and `ForgetDevice`: they leave what is under way. A code sent
+  from `RevokeUser` and `ForgetDevice`: they leave codes, links and invitations
+  (`RevokeUser` ends sign-ins under way, since A59). A code sent
   to the old address is refused anyway, as an expired one is, as soon as the
   `Directory` gives the new one. In a test, `authtest`'s `AddUser` with the same
   ID and another address is the change.

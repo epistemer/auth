@@ -6,7 +6,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendments A54, A55, A56, A57 and A58, in the root module.
+Amendments A54, A55, A56, A57, A58 and A59, in the root module.
 
 ### Added
 
@@ -20,6 +20,14 @@ Amendments A54, A55, A56, A57 and A58, in the root module.
 
 ### Changed
 
+- Each use of a recovery link or an invitation has a flow of its own, so a second
+  factor is proved by whoever finishes (A59). An app that called `Follow` or
+  `Accept` again to get its flow back keeps the flow's token instead.
+- A recovery counts as under way for a new user only once its first proof is made
+  (A59), for `Link` and `SignUp`.
+- `Finish` refuses a proof by a recovery code or a PIN that was replaced since
+  (A59), with `ErrNotReady`.
+- `RevokeUser` also ends sign-ins that are under way (A59).
 - Tries at a code are bounded by the code, its sends, the address and the pair,
   and no longer by a counter of the user's (A56).
 - A proof that had no code to compare isn't counted (A56). An app that answers for a

@@ -295,8 +295,8 @@ func (a *Auth) Enroll(ctx context.Context, s *Session, method string) (Flow, err
 // its own.
 func Device(token string) StartOption
 
-// Follow returns the flow an emailed link belongs to. Holding the link is
-// the proof. It writes the store, so it runs only in the POST of the form
+// Follow starts the flow of an emailed link. Holding the link is the proof,
+// and each call starts a flow of its own (A59). It writes the store, so it runs only in the POST of the form
 // the link's GET renders, never on the GET a mail scanner fetches (A29).
 func (a *Auth) Follow(ctx context.Context, link string) (Flow, error)
 
@@ -1163,7 +1163,8 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    user with an enrolled second factor must then prove it, or a recovery
    code; a second message to an address never counts (§5.7.2). `Finish` sets
    the new password and makes no session: the user signs in with it.
-8. **`Accept`.** Holding the invitation is the only proof. `Finish` sets the
+8. **`Accept`.** Holding the invitation is the first proof, and the only one
+   unless the user has an enrolled second factor (rule 7). `Finish` sets the
    password and makes no session.
 9. **Changing factors.** `Enroll` and `RemoveFactor` need a verified session
    and a proof made within `fresh.window`. For a user with an enrolled second
@@ -1233,8 +1234,11 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    limit nothing is sent, and `Challenge` answers as it always does (§5.1.5).
 6. A link or an invitation carries a 256-bit token, stored as SHA-256. It is
    spent by the `Finish` of its flow, not by `Follow` or `Accept`, which may
-   run more than once. They return the same `ErrBadCode` for a wrong, spent
-   and expired one. *(A29, neozp D10)* They write the store, so an app calls
+   run more than once. Each use of a recovery link or an invitation has a flow
+   of its own, so a second factor is proved by whoever finishes *(A59)*; the
+   first use ends the flow that asked for the link, and the `Finish` of one
+   refuses the others (`ErrNotReady`). They return the same `ErrBadCode` for a
+   wrong, spent and expired one. *(A29, neozp D10)* They write the store, so an app calls
    them only in a POST: the link's GET renders a page with a POST form
    holding the link in a hidden field, sent with `Cache-Control: no-store`
    and `Referrer-Policy: no-referrer`, and writes nothing and sets no
@@ -1407,7 +1411,8 @@ the OIDC section add their own.
 9. Claims are JSON values. Auth doesn't interpret them. They are a display
    cache: a decision about money reads the ledger.
 10. `Finish`, `Refresh` and `Reissue` refuse a disabled user. The app ends a
-    user's live sessions with `RevokeUser`.
+    user's live sessions with `RevokeUser`, which also ends sign-ins that are
+    under way *(A59)*.
 11. With the cookie carrier, `Session.Claims` is what `Claimer` returned at
     `Finish` or at the last `Reissue`.
 
@@ -1748,7 +1753,8 @@ proves anything.
    `Directory` knows who is new to auth: no password, no credential, no
    recovery codes, no device, no session it hasn't ended (an expired one
    included), no invitation or recovery under way; else `ErrBadCredentials` (reason
-   `not_new`) and nothing is stored. An identity linked meanwhile is
+   `not_new`) and nothing is stored. A recovery counts as under way only once its
+   first proof is made *(A59)*. An identity linked meanwhile is
    `duplicate`. The rule stops an app's sign-up from linking an identity
    to an account it found by email; it can't stop one that names an
    account it pre-provisioned, so `Link` must name a user created for
@@ -1975,8 +1981,9 @@ proves anything.
 26. The user must be new to auth: no credential of any method (a
     password, a PIN, a factor, recovery codes, a module's), no registered
     device, no session it hasn't ended (an expired one too), no invitation
-    that is unspent and unexpired, and no `Recover` or `Accept` flow under
-    way: the test `Link` uses for a user new to auth. It is read
+    that is unspent and unexpired, no `Accept` flow under way, and no `Recover`
+    whose first proof is made *(A59)*: the test `Link` uses for a user new to
+    auth. It is read
     before the password is hashed, so a user who isn't new costs no hash,
     and judged again under the write lock, so of two sign-ups of one user,
     or a sign-up and a `SetPassword`, only the first succeeds. Otherwise
@@ -2247,7 +2254,7 @@ milestone that makes it possible.
 - A second `Challenge` inside `code.resend` sends nothing; a later one
   cancels the first code.
 - A hundred concurrent guesses at one code get `code.tries` between them.
-- `Follow` twice returns the same flow; after `Finish` the link is
+- `Follow` twice gives two flows, each with its own proofs; after `Finish` the link is
   `ErrBadCode`, as is a wrong and an expired one.
 - The store holds no code and no token as it was sent.
 
@@ -2271,7 +2278,8 @@ milestone that makes it possible.
 - `Require()` refuses an unverified session; `Require(auth.Unverified)`
   admits it.
 - A cross-origin `POST` with the cookie is refused; a same-origin one isn't.
-- `RevokeUser` refuses that user's next request on both carriers.
+- `RevokeUser` refuses that user's next request on both carriers, and the
+  `Finish` of a sign-in begun before it.
 - A session ends at its idle lifetime, at the remembered one with
   `Remember`, and at `session.lifetime` whatever its use.
 - A disabled user is refused at `Finish`, `Refresh` and `Reissue`.
@@ -2543,3 +2551,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A56 | 2026-12-26 | §5.8.1, §5.8.7, §5.8.9 | Tries at a code are bounded by the code, its sends, the address and the pair, and no longer by a counter of the user's. A proof that had no code to compare isn't counted. No signature changes ([ADR 0007](adr/0007-throttle-counters.md)) |
 | A57 | 2026-12-26 | §5.7.7, §5.7.8, §4.3 | A session keeps one proof a method, the newest, where a step-up only added its own: `Session.Factors` holds no two proofs of a method, unless one of them says `Verified`. A device's label is cleaned as a factor's is, and a client's name is cut. No signature changes |
 | A58 | 2026-12-26 | §5.6.1, §5.6.8, §8 | Refresh keeps two records a session, whatever its age. A refresh token names its session, so a replaced one is known without a record. It stays opaque and is 110 characters long, where it was 43. `Sweep` reads first and removes a few hundred records at a time; stopped half way, it leaves the rest to the next. No signature changes ([ADR 0015](adr/0015-refresh-tokens-name-their-session.md)) |
+| A59 | 2026-12-26 | §5.1.7–9, §5.3.6, §5.5.8, §5.6.10, §5.14.7, §5.16.26 | Each use of a recovery link or an invitation has a flow of its own, so a second factor is proved by whoever finishes; `Follow` and `Accept` returned the same flow when called again. A recovery counts as under way for a new user only once its first proof is made. `Finish` refuses a proof by a recovery code or a PIN that was replaced since (`ErrNotReady`), as it does a module's; an authenticator app's proof names its own app. `RevokeUser` also ends sign-ins that are under way. No signature changes |

@@ -144,6 +144,7 @@ func (a *Auth) proveTOTP(ctx context.Context, token string, hash []byte, rec *st
 	ok := false
 	err = a.db.Update(func(tx *bolt.Tx) error {
 		ok = false
+		var used []byte
 		cur := new(storepb.Flow)
 		if err := store.Get(tx, store.Flows, hash, cur); err != nil {
 			return err
@@ -183,10 +184,14 @@ func (a *Auth) proveTOTP(ctx context.Context, token string, hash []byte, rec *st
 			}
 			cur.MethodState[stateTOTPStep] = []byte(strconv.FormatInt(step, 10))
 			ok = true
-		} else if err := a.useTOTP(tx, UserID(cur.UserId), code, &ok); err != nil || !ok {
-			return err
+		} else {
+			var err error
+			if used, err = a.useTOTP(tx, UserID(cur.UserId), code); err != nil || used == nil {
+				return err
+			}
+			ok = true
 		}
-		cur.Proofs = append(cur.Proofs, &storepb.Factor{Method: MethodTOTP, At: now})
+		cur.Proofs = append(cur.Proofs, &storepb.Factor{Method: MethodTOTP, At: now, Credential: used})
 		rec = cur
 		return store.Put(tx, store.Flows, hash, cur)
 	})
@@ -220,24 +225,26 @@ func (a *Auth) proveTOTP(ctx context.Context, token string, hash []byte, rec *st
 }
 
 // useTOTP looks for a credential of the user whose code is code at a step
-// after its last, in tx, and moves its last step there.
-func (a *Auth) useTOTP(tx *bolt.Tx, user UserID, code string, ok *bool) error {
+// after its last, in tx, and moves its last step there. It returns the
+// credential as Factor.credential names it, or nil for none.
+func (a *Auth) useTOTP(tx *bolt.Tx, user UserID, code string) (used []byte, err error) {
 	var keys [][]byte
-	err := store.Scan(tx, store.Credentials, store.Prefix([]byte(user), []byte(MethodTOTP)), func(k, _ []byte) error {
+	prefix := store.Prefix([]byte(user), []byte(MethodTOTP))
+	err = store.Scan(tx, store.Credentials, prefix, func(k, _ []byte) error {
 		keys = append(keys, k)
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, k := range keys {
 		c := new(storepb.Credential)
 		if err := store.Get(tx, store.Credentials, k, c); err != nil {
-			return err
+			return nil, err
 		}
 		d := new(storepb.TOTPData)
 		if err := proto.Unmarshal(c.Data, d); err != nil {
-			return err
+			return nil, err
 		}
 		secret, stale, err := a.keys.Open(d.SealedSecret, []byte(user))
 		if err != nil {
@@ -252,17 +259,16 @@ func (a *Auth) useTOTP(tx *bolt.Tx, user UserID, code string, ok *bool) error {
 		d.LastStep = step
 		if stale {
 			if d.SealedSecret, err = a.keys.Seal(secret, []byte(user)); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if c.Data, err = proto.Marshal(d); err != nil {
-			return err
+			return nil, err
 		}
 		c.Used = a.now().UnixNano()
-		*ok = true
-		return store.Put(tx, store.Credentials, k, c)
+		return k[len(prefix):], store.Put(tx, store.Credentials, k, c)
 	}
-	return nil
+	return nil, nil
 }
 
 // enrollTOTP stores the authenticator app an Enroll flow proved, in tx

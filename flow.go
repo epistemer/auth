@@ -1343,21 +1343,37 @@ func (a *Auth) spend(tx *bolt.Tx, hash []byte) ([]*storepb.Factor, error) {
 }
 
 // proofStandsTx reports whether the credential a proof used is still the
-// user's: a module's by its key, an authenticator app's by the method.
+// user's: a module's and an authenticator app's by its key, a PIN and a set
+// of recovery codes by its edition, since a new one takes the old one's key
+// (A59). A password's proof is judged by its time (current), and one that came
+// through an address by the address (stillReached).
 func proofStandsTx(tx *bolt.Tx, user UserID, p *storepb.Factor) (bool, error) {
-	switch {
-	case len(p.Credential) > 0:
-		key := append(store.Prefix([]byte(user), []byte(p.Method)), p.Credential...)
-		return store.B(tx, store.Credentials).Get(key) != nil, nil
-	case p.Method == MethodTOTP:
-		found := false
-		err := store.Scan(tx, store.Credentials, store.Prefix([]byte(user), []byte(MethodTOTP)), func(_, _ []byte) error {
-			found = true
-			return nil
-		})
-		return found, err
+	switch p.Method {
+	case MethodPassword, MethodEmailCode, MethodSMSCode, MethodEmailLink, methodInvitation:
+		return true, nil
+	case MethodPIN, MethodRecoveryCode:
+		key := pinKey(user)
+		if p.Method == MethodRecoveryCode {
+			key = recoveryKey(user)
+		}
+		c := new(storepb.Credential)
+		err := store.Get(tx, store.Credentials, key, c)
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil && bytes.Equal(c.Edition, p.Credential), err
 	}
-	return true, nil
+	prefix := store.Prefix([]byte(user), []byte(p.Method))
+	if len(p.Credential) > 0 {
+		return store.B(tx, store.Credentials).Get(append(prefix, p.Credential...)) != nil, nil
+	}
+	// An authenticator app's proof from before A59 names none: any will do.
+	found := false
+	err := store.Scan(tx, store.Credentials, prefix, func(_, _ []byte) error {
+		found = true
+		return nil
+	})
+	return found, err
 }
 
 // notSameMailbox drops from seconds the codes that would go to a mailbox a

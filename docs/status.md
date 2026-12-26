@@ -30,6 +30,61 @@ taken for you, what's next, and what's waiting on you.
   `code.hourly` codes, as before.
 - **Next:** a review by Gemini.
 
+## 2026-12-26: a user's address that changes (A55)
+
+- **Asked by you:** "Add both to auth" (2026-12-26): a code is refused once its
+  address is no longer the user's, and one call for an app to make when an
+  address changes.
+- **Found by** reading what an app can do today when a user's phone changes: end
+  the sessions, and forget the devices one by one. It had no call to cancel a
+  recovery on its way to the old number, and auth let that one set a password.
+- **Landed:** rule 8 of §5.3, in every flow that sends to an address the
+  `Directory` gives, and `AddressChanged(ctx, id, keep)`, rule 9.
+- **Decided for you:**
+  - The refusals are the ones an expired code, link or flow gets.
+  - A flow already past its code is refused too, and the address is asked for
+    again after the password was hashed.
+  - The kept session stays as fresh as it was: whoever changes an address has
+    just proved who they are, and may change the PIN next.
+  - Rule 8 goes by channel; the call cancels both channels.
+  - Every release since v0.1.0 has written the address's hash with each code,
+    link and invitation, so there is no migration and nobody is signed out. A
+    code or link without one is refused, and an invitation without one was sent
+    nowhere and stands.
+- **Found while testing it:** with an emailed code as a first method, a code to
+  the old address and one to the new counted as two factors and verified the
+  session. Two proofs of one method are one factor now (§5.7.2).
+- **Tests:** `changed_test.go`. Each check was taken out in turn, and a test
+  failed each time.
+- **How it got in:** the records have held the address's hash since M2, but only
+  to tell two mailboxes apart (§5.7.2). The rules said when a code ends by time,
+  by tries and by a newer one, and left out the address itself; the calls to
+  manage a user were written one by one (a session, a device, a deleted user),
+  and none for this event. Every test's directory kept its addresses still, so
+  none could fail. `moves` in `changed_test.go` changes one, for the flows to
+  come.
+- **Next:** the review by Gemini, then a tag of the root module: v0.14.0, unless
+  #69 and #71 (A53, A54) are released first. The nested modules don't change.
+- **Waiting on you:** nothing.
+
+## 2026-12-25: a password hashed before the lock (A54)
+
+- **Found by** a review of an app that sets a new member's password in the
+  transaction that makes them: it hashed while it held its lock on the staff.
+- **Landed:** `HashPassword` and `SetHashedPassword`, the two halves of
+  `SetPassword`, which is made of them now.
+- **Tests:** `hashed_test.go`: the same refusals, a change that ends the sessions
+  and sends the notice, what prints, and a password that was judged without the
+  user's name or phone, or never.
+- **How it got in:** `SetPassword` was made for seeding and admin tools, where
+  nobody waits for it.
+- **Decided by you (2026-12-26):** locked, and on its own. A53 (`With`, #69) is
+  dropped: a message for something that a transaction records goes out from a
+  job that the transaction queues, which starts the recovery itself.
+- **What it doesn't do:** the `Directory` has to find the user, so a member that a
+  transaction makes gets the password once that has committed.
+- **Next:** a review by Gemini, then a tag of the root module.
+
 ## 2026-12-25: v0.13.0 and authschema/v0.5.0
 
 - **In them:** A52 (#68), the first wait, below.

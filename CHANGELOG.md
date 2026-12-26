@@ -6,12 +6,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendment A56, in the root module.
+Amendments A56 and A57, in the root module.
 
 ### Changed
 - Tries at a code are bounded by the code, its sends, the address and the pair,
   and no longer by a counter of the user's (A56).
 - A proof that had no code to compare isn't counted (A56).
+- A session keeps one proof a method, the newest, so `Session.Factors` holds no
+  two of a method, unless one of them says `Verified` (A57). A session made
+  earlier keeps what it has until its next step-up.
+- A device's label is cleaned as a factor's is: 64 characters, no control
+  characters. A client's name (`Client.UserAgent`) is cut at 256 bytes, and
+  control characters and bytes that are no text are dropped (A57).
 
 ## [v0.13.0] - 2026-12-25
 

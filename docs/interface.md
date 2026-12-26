@@ -1383,8 +1383,11 @@ the OIDC section add their own.
 6. A device token verifies only for the user it was issued to. An unknown or
    expired one changes nothing and reveals nothing.
 7. `Finish` of a `StepUp` turns the session verified in place and replaces
-   its token.
-8. A device seen for the first time sends `MsgNewDevice`.
+   its token. *(A57)* A session keeps one proof a method, the newest; a proof
+   that says `Verified` is kept apart from one of that method that doesn't.
+8. A device seen for the first time sends `MsgNewDevice`. A device's label is
+   cleaned as a factor's is, and a client's name is cut at 256 bytes, without
+   control characters *(A57)*.
 9. `Within(d)` is met by a proof of any method no older than `d`. A device
    never meets it.
 
@@ -2465,3 +2468,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A51 | 2026-12-23 | §4.1, §4.14, §5.1.9, §5.16.21–22 | `Policy.ChangeUnverified`, read with `AllowUnverified`: where an app takes a password alone, a session that isn't verified may change the password or the PIN under §5.1.9's other rules; factors and identities still need a verified one. `KeepTokens()` holds also for a bearer session that the step-up leaves unverified, since its level doesn't rise. Without both, such an app's user can sign in and then neither set a PIN, change the password nor confirm anything |
 | A52 | 2026-12-25 | §4.14, §5.8.2 | `throttle.first`, an optional key: the first wait after `throttle.free` failures of a user or a pair, where it was fixed at a second. An app whose rule is one wait after five failures (`throttle.first` equal to `throttle.ceiling`) could only have it doubling from a second. The address's counter keeps the second: it counts whoever shares the address. Default unchanged. Additive, under neozp D19 |
 | A56 | 2026-12-26 | §5.8.1, §5.8.7, §5.8.9 | Tries at a code are bounded by the code, its sends, the address and the pair, and no longer by a counter of the user's. A proof that had no code to compare isn't counted. No signature changes ([ADR 0007](adr/0007-throttle-counters.md)) |
+| A57 | 2026-12-26 | §5.7.7, §5.7.8, §4.3 | A session keeps one proof a method, the newest, where a step-up only added its own: `Session.Factors` holds no two proofs of a method, unless one of them says `Verified`. A device's label is cleaned as a factor's is, and a client's name is cut. No signature changes |

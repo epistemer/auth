@@ -554,6 +554,9 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   (`code.hourly`), the client address and the pair, and no longer by a counter of
   the user's. A proof that had no code to compare isn't counted. Nothing changes in
   an app's code.
+- **`Session.Factors`** (A57) holds one proof a method, the newest; one that says
+  `Verified` is kept apart. A device's label is cleaned as a factor's is (64
+  characters), and `Client.UserAgent` is cut at 256 bytes.
 
 ## Out of v0.6
 

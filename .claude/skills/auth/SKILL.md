@@ -548,6 +548,13 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   one wait. An address's waits always start at a second. A config without
   `AuthThrottleFirst` gets the default.
 
+## Changed since v0.13.0
+
+- **Tries at a code** (A56) are bounded by the code (`code.tries`), its sends
+  (`code.hourly`), the client address and the pair, and no longer by a counter of
+  the user's. A proof that had no code to compare isn't counted. Nothing changes in
+  an app's code.
+
 ## Out of v0.6
 
 A breach-corpus lookup, drawing QR codes (ui's `components.QR`), an API key's

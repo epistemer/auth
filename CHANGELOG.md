@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Amendment A56, in the root module.
+
+### Changed
+- Tries at a code are bounded by the code, its sends, the address and the pair,
+  and no longer by a counter of the user's (A56).
+- A proof that had no code to compare isn't counted (A56).
+
 ## [v0.13.0] - 2026-12-25
 
 Amendment A52, in the root module and `authschema`, released together with

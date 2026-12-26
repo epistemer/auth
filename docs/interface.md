@@ -1394,6 +1394,10 @@ the OIDC section add their own.
    resolves, the key is the user's ID; otherwise it is the login normalized
    (NFKC, lower case, no surrounding space), so spelling a login differently
    buys no extra tries, and an unknown login is counted like a known one.
+   *(A56)* A try at a code sent to an address is bounded by the code
+   (`code.tries`), its sends (`code.hourly`), the client address and the pair,
+   and no longer by a counter of the user's. A proof that had no code to
+   compare isn't counted.
 2. After `throttle.free` failures, each further failure doubles a wait that
    starts at `throttle.first`, one second by default, and stops at
    `throttle.ceiling`, also when `throttle.first` is longer. Where the two are
@@ -1418,11 +1422,12 @@ the OIDC section add their own.
 7. There is no permanent lockout. What remains: a user with no registered
    device can be slowed, up to the ceiling, by someone who keeps failing
    against their login from many addresses. That is the price of bounding
-   distributed guessing, and the README says so.
+   distributed guessing of a password or a second factor, and the README says
+   so.
 8. Counters are written with `Batch` ([ADR 0002](adr/0002-throttle-writes.md)).
 9. The client address is `WithClientAddr`'s answer, or the connection's peer
    address without it. A request with no address is throttled per user
-   only.
+   only, and a code sent to an address by its own tries and sends (A56).
 
 ### 5.9 CSRF
 
@@ -2459,3 +2464,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A50 | 2026-12-23 | §4.3, §5.1.9 | `ReplaceFactors()`, a `FinishOption` for an `Enroll` of a second factor: the user's other factors of the method are removed in the transaction that stores the new one. An app with one authenticator a person had to call `RemoveFactor` after `Finish`; when that was refused (the proof aged past `fresh.window` between the two, or the session ended) or the program stopped, the old authenticator went on signing in. Additive, under neozp D19 |
 | A51 | 2026-12-23 | §4.1, §4.14, §5.1.9, §5.16.21–22 | `Policy.ChangeUnverified`, read with `AllowUnverified`: where an app takes a password alone, a session that isn't verified may change the password or the PIN under §5.1.9's other rules; factors and identities still need a verified one. `KeepTokens()` holds also for a bearer session that the step-up leaves unverified, since its level doesn't rise. Without both, such an app's user can sign in and then neither set a PIN, change the password nor confirm anything |
 | A52 | 2026-12-25 | §4.14, §5.8.2 | `throttle.first`, an optional key: the first wait after `throttle.free` failures of a user or a pair, where it was fixed at a second. An app whose rule is one wait after five failures (`throttle.first` equal to `throttle.ceiling`) could only have it doubling from a second. The address's counter keeps the second: it counts whoever shares the address. Default unchanged. Additive, under neozp D19 |
+| A56 | 2026-12-26 | §5.8.1, §5.8.7, §5.8.9 | Tries at a code are bounded by the code, its sends, the address and the pair, and no longer by a counter of the user's. A proof that had no code to compare isn't counted. No signature changes ([ADR 0007](adr/0007-throttle-counters.md)) |

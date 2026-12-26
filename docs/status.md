@@ -3,6 +3,20 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-26: what bounds the tries at a code (A56)
+
+- **Landed:** tries at a code are bounded by the code, its sends, the address
+  and the pair, and no longer by a counter of the user's. A proof that had no
+  code to compare isn't counted. Passwords, authenticator apps, recovery codes
+  and modules' methods keep the user's counter.
+- **Tests:** `TestCountersOfACode` (which counters, also for a login that nobody
+  has and without an address), `TestCodesOfTwoClients` (a recovery, a sign-in and
+  the proof of an address, with one long wait and with one that doubles) and
+  `TestAProofWithNoCodeToCompare`.
+- **In numbers:** at the defaults a code gives five tries and an address gets
+  `code.hourly` codes, as before.
+- **Next:** a review by Gemini.
+
 ## 2026-12-25: v0.13.0 and authschema/v0.5.0
 
 - **In them:** A52 (#68), the first wait, below.

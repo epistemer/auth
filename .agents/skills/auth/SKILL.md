@@ -5,14 +5,14 @@ description: How to use auth (github.com/epistemer/auth), neozp's authentication
 
 # Using auth
 
-Written for **auth v0.12.0** (2026-12-25), with `authschema/v0.4.0`, `approval/v0.1.0`,
+Written for **auth v0.13.0** (2026-12-25), with `authschema/v0.5.0`, `approval/v0.1.0`,
 `passkey/v0.4.0`, `oidc/v0.3.0` and `apikey/v0.2.0`, cfgx, i18n and errors. Look
 at the version in the app's go.mod; if it's newer, read the repo's
 CHANGELOG.md. The source is `https://github.com/epistemer/auth`; docs/interface.md is the
 full contract, §6 its examples, and `examples/shop` a whole app with an
 end-to-end test. Load the `cfgx` and `errors` skills too.
 
-Release tags this skill is written for: `v0.12.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.4.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
+Release tags this skill is written for: `v0.13.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.5.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
 
 ## The model
 
@@ -58,20 +58,14 @@ a, err := auth.New(db, cfg, dir, mailer,
 )
 ```
 
-**In a transaction of the app's own** (staff start a member's recovery, or a
-new member gets a password with the row that makes them), call auth
-`With` two values that know the transaction (unreleased, A53):
-`a.With(dir.In(tx), mailer.After(tx)).SetPassword(ctx, id, pw)`. `dir.In(tx)`
-reads in it, and `mailer.After(tx)` sends once it commits; nil keeps the
-usual one. Never carry a transaction to a `Sender` in the context: a call
-that forgets it sends at once. auth's own store is no part of the
-transaction, so do auth's call last in it.
-
 **Under a lock of the app's** (unreleased, A54): `h, err :=
 a.HashPassword(ctx, pw, name, email, phone)` judges and hashes a new password
 before the lock is taken or the user is there, and `SetHashedPassword(ctx, id,
 h)` stores it. Give it the name and every address as the `Directory` will: one
-that is missing is an error of the app's, and nothing is set.
+that is missing is an error of the app's, and nothing is set. It finds the user
+with the `Directory`, so for a user that a transaction makes, call it once that
+has committed. auth's store is no part of the app's transaction: a password set
+in one that then fails stays.
 
 - `secret` is at least 32 bytes; rotate with `secret_previous`, then
   `Rekey`. `cookie.insecure` is for development only.
@@ -555,6 +549,13 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   PIN too within `fresh.window`, and a refresh token they copied goes on working
   after the change. Use it only to keep a working client signed in, never on a
   change meant to lock someone out (interface rule 23).
+
+## Added in v0.13.0
+
+- **`throttle.first`** (A52): the first wait of a user after `throttle.free`
+  failures, 1s by default, doubling up to `throttle.ceiling`. Set both the same for
+  one wait. An address's waits always start at a second. A config without
+  `AuthThrottleFirst` gets the default.
 
 ## Out of v0.6
 

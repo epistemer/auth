@@ -14,23 +14,31 @@ taken for you, what's next, and what's waiting on you.
   user's name or phone, or never.
 - **How it got in:** `SetPassword` was made for seeding and admin tools, where
   nobody waits for it.
-- **Next:** a review by Gemini, after A53's, then a tag of the root module.
+- **Decided by you (2026-12-26):** locked, and on its own. A53 (`With`, #69) is
+  dropped: a message for something that a transaction records goes out from a
+  job that the transaction queues, which starts the recovery itself.
+- **What it doesn't do:** the `Directory` has to find the user, so a member that a
+  transaction makes gets the password once that has committed.
+- **Next:** a review by Gemini, then a tag of the root module.
 
-## 2026-12-25: a call inside the app's transaction (A53)
+## 2026-12-25: v0.13.0 and authschema/v0.5.0
 
-- **Found by** a review of an app whose staff start another member's recovery:
-  the app carries its transaction to its `Sender` in the context, and a call
-  that forgets it sends the mail at once, for an action that may still fail.
-- **Landed:** `(*Auth).With(dir, sender)`, the same auth with another
-  `Directory` and `Sender`. The transaction is a value in the app's own two,
-  and nothing travels in a context.
-- **Decided for you:** a copy of `Auth`, and no new parameter or option of the
-  calls: every method works on it, those to come too. `Auth` holds pointers and
-  values that never change after `New`, so a copy is safe and costs nothing.
-- **What it doesn't do:** auth's store is its own bbolt file, so a password set
-  in a transaction that then fails stays. The comment and the skill say so.
-- **Test:** `TestWith`.
-- **Next:** the review by the other model family, then a tag with A52 (#68).
+- **In them:** A52 (#68), the first wait, below.
+- **Next:** the two tags on the merge commit.
+
+## 2026-12-25: the first wait is the app's to set (A52)
+
+- **Found by** a review of an app whose rule is "five wrong passwords, then
+  fifteen minutes". auth doubles its waits from a second, so the fifteen minutes
+  came only after ten more failures.
+- **Landed:** `throttle.first`, an optional key, 1s by default. A user's and a
+  pair's waits start there. An address's still start at a second: with a carrier's
+  NAT, five wrong passwords of one person would have shut out everyone else on it.
+- **Tests:** `TestTheFirstWaitIsTheAppsToSet`: each kind of counter for four first
+  waits, the wait itself to the second, and somebody else at the same address.
+- **How it got in:** the interface fixed the start at a second (§5.8.2) and gave
+  keys to the rest. Nobody asked whether an app might want one wait.
+- **Next:** a review by Gemini, then a tag of the root module and of `authschema`.
 
 ## 2026-12-25: v0.12.0
 

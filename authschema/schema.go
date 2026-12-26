@@ -13,7 +13,7 @@
 // The group is pinned with GoName("Auth"), and the pin group with
 // GoName("PIN"); no other key name holds an initialism, so the getter names
 // don't depend on the app's Initialisms. The keys session.max,
-// confirm.lifetime, pin.length and pin.tries (auth v0.6.0, interface §4.14)
+// confirm.lifetime, pin.length, pin.tries (auth v0.6.0) and throttle.first (interface §4.14)
 // give getters that auth.New reads through interfaces of their own, so
 // auth.Config is unchanged.
 //
@@ -88,6 +88,7 @@ func Group(members ...dsl.Member) *dsl.GroupDef {
 		),
 		dsl.Group("throttle", "Throttling of wrong proofs",
 			dsl.Int("free", "Failures before waits start").Default(5).Range(1, 20),
+			dsl.Duration("first", "First wait of a user, which then doubles up to the longest").Default(time.Second).Range(time.Second, 24*h),
 			dsl.Duration("ceiling", "Longest wait").Default(15*time.Minute).Range(time.Minute, 24*h),
 			dsl.Duration("window", "Time without a failure after which a counter starts again").Default(h).Range(time.Minute, 24*h),
 		),

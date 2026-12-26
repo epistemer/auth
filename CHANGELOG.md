@@ -6,15 +6,24 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendments A53 and A54, in the root module.
+Amendment A54, in the root module.
 
 ### Added
-- `(*Auth).With(dir, sender)` (A53): the same auth with another `Directory` and
-  `Sender`, for a call that belongs to a transaction of the app's own: its
-  messages wait until the transaction commits, and it finds the users that the
-  transaction made.
 - `HashPassword`, `SetHashedPassword` and `HashedPassword` (A54): the slow half
   of `SetPassword`, done before the app takes a lock or makes the user.
+
+## [v0.13.0] - 2026-12-25
+
+Amendment A52, in the root module and `authschema`, released together with
+`authschema/v0.5.0`.
+
+### Added
+- The key `throttle.first` (A52), 1s by default and 1s to 24h, as an optional
+  getter `AuthThrottleFirst`: the first wait of a user after `throttle.free`
+  failures, which then doubles up to `throttle.ceiling`. With both the same there
+  is one wait. An address's waits still start at a second, since many people can
+  share one.
+- `authtest.Values.ThrottleFirst`.
 
 ## [v0.12.0] - 2026-12-25
 

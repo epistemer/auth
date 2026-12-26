@@ -26,9 +26,10 @@ Writing the code raised questions that the rules didn't settle.
    (amendment A7, on epistemer's choice; the first draft counted refused
    attempts too, as §5.8.3 then said).
 2. **The wait.** After `n` failures it is none while `n < throttle.free`,
-   then `1s << (n - free)`, capped at `throttle.ceiling`; past 30 doublings
-   it is the ceiling, before the shift could overflow (review 0005). With the default
-   five, the fifth failure starts a one-second wait, so the sixth attempt
+   then it starts at one second and doubles for each failure more, up to
+   `throttle.ceiling`, where the doubling ends, so it can't overflow (review 0005).
+   For a user and a pair it starts at `throttle.first` since A52, one second by
+   default; an address's still starts at one second. With the default five, the fifth failure starts a one-second wait, so the sixth attempt
    is refused; the next failure let through, once the wait is over, doubles
    it. A wait is never shortened by a later failure.
 3. **What success does to the address.** The address's counter counts

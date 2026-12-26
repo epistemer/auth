@@ -118,9 +118,11 @@ func foldHint(s string) string {
 }
 
 // SetHashedPassword is SetPassword for a password that HashPassword judged. It
-// hashes nothing, so a transaction that holds a lock can call it. A password
-// that wasn't judged against the user's name and addresses, as the Directory
-// gives them now, is an error of the app's and no refusal: nothing is set.
+// hashes nothing, so a transaction that holds a lock can call it. The Directory
+// has to find the user, so one that a transaction makes is there once it
+// commits. A password that wasn't judged against the user's name and addresses,
+// as the Directory gives them now, is an error of the app's and no refusal:
+// nothing is set.
 func (a *Auth) SetHashedPassword(ctx context.Context, id UserID, h HashedPassword) error {
 	if err := validID(id); err != nil {
 		return err

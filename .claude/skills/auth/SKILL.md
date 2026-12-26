@@ -1,6 +1,6 @@
 ---
 name: auth
-description: How to use auth (github.com/epistemer/auth), neozp's authentication package, with sign-in flows, sessions on a cookie or bearer tokens, devices, passkeys (auth/passkey), OpenID Connect providers (auth/oidc), and permissions in auth/access (also scoped to one resource: access.ScopedPermission, CanOn, WithOwner), and API keys (auth/apikey), a second person's approval of an action in the app's PostgreSQL transaction (auth/approval: Propose, Approve, Reject, ErrSamePerson), plus one-time confirmations of a declared act (DeclareAct, ConfirmAct, SpendAct), searching declared permissions (access.Search), API keys scoped to declared permissions (CreateFor, Grants, Perms), a PIN (MethodPIN, NewPIN, PINState), a cap on live sessions (session.max, FlowSessions, Replace, Flow.NewDevice), SignOutRefresh and proving an address no user holds (ProveAddress). Use it when wiring auth into an app (auth.New, Directory, Sender, Policy, authschema in the cfgx schema), writing sign-in, step-up, recovery, invitation or enroll handlers (SignIn, SignInWithout, Prove, Challenge, Follow, Finish), adding passkeys (passkey.New, passkey.Response, authschema.Passkey, passkeytest), signing in with a provider (oidc.New, oidc.Callback, authschema.OIDC, Flow.Unlinked, Link, Identities, Unlink), protecting routes (Load, Require, Within, Access.Can), building an API with access and refresh tokens, managing sessions, devices, factors or users (Revoke, ForgetDevice, RemoveFactor, ResetFactors, DeleteUser, Sweep, Rekey), declaring permissions and groups, answering auth's errors, or testing with authtest.
+description: How to use auth (github.com/epistemer/auth), neozp's authentication package, with sign-in flows, sessions on a cookie or bearer tokens, devices, passkeys (auth/passkey), OpenID Connect providers (auth/oidc), and permissions in auth/access (also scoped to one resource: access.ScopedPermission, CanOn, WithOwner), and API keys (auth/apikey), a second person's approval of an action in the app's PostgreSQL transaction (auth/approval: Propose, Approve, Reject, ErrSamePerson), plus one-time confirmations of a declared act (DeclareAct, ConfirmAct, SpendAct), searching declared permissions (access.Search), API keys scoped to declared permissions (CreateFor, Grants, Perms), a PIN (MethodPIN, NewPIN, PINState), a cap on live sessions (session.max, FlowSessions, Replace, Flow.NewDevice), SignOutRefresh and proving an address no user holds (ProveAddress). Use it when wiring auth into an app (auth.New, Directory, Sender, Policy, authschema in the cfgx schema), writing sign-in, step-up, recovery, invitation or enroll handlers (SignIn, SignInWithout, Prove, Challenge, Follow, Finish), adding passkeys (passkey.New, passkey.Response, authschema.Passkey, passkeytest), signing in with a provider (oidc.New, oidc.Callback, authschema.OIDC, Flow.Unlinked, Link, Identities, Unlink), protecting routes (Load, Require, Within, Access.Can), building an API with access and refresh tokens, managing sessions, devices, factors or users (Revoke, ForgetDevice, RemoveFactor, ResetFactors, DeleteUser, Sweep, Rekey), a user whose email or phone changes (AddressChanged), declaring permissions and groups, answering auth's errors, or testing with authtest.
 ---
 
 # Using auth
@@ -362,6 +362,15 @@ if p.Action != "pricing.publish" { tx.Rollback(ctx); return errWrongAction }
   admin's answer to a lost phone).
 - `SetPassword` (seeding, admin tools), `CheckPassword` (strength, with
   hints such as the login).
+- **A user's email or phone changes** (A55, new after v0.13.0): commit the new
+  address, then `a.AddressChanged(ctx, userID, keep)`. It ends the user's other
+  sessions, forgets the devices and cancels every code, link and invitation under
+  way. `keep` is the ID of the session that made the change; pass `""` when
+  staff made it. It sends nothing: tell the old address yourself. Don't build it
+  from `RevokeUser` and `ForgetDevice`: they leave what is under way. A code sent
+  to the old address is refused anyway, as an expired one is, as soon as the
+  `Directory` gives the new one. In a test, `authtest`'s `AddUser` with the same
+  ID and another address is the change.
 - **Deleting a user:** remove or disable them in the `Directory` first,
   then `ac.RemoveUser`, then `a.DeleteUser`. The other order lets a
   recovery started in between set a password again.

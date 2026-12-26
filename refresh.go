@@ -39,7 +39,7 @@ func (a *Auth) Refresh(ctx context.Context, refresh string) (Result, error) {
 	err := a.db.Update(func(tx *bolt.Tx) error {
 		user, sid, grace, reused = "", "", "", false
 		now := a.now().UnixNano()
-		r, s, err := a.refreshRecord(tx, hash, now)
+		r, s, err := a.refreshRecord(tx, refresh, now)
 		if err != nil {
 			return err
 		}
@@ -90,7 +90,7 @@ func (a *Auth) Refresh(ctx context.Context, refresh string) (Result, error) {
 	err = a.db.Update(func(tx *bolt.Tx) error {
 		next, access, out, reused = "", "", nil, false
 		now := a.now().UnixNano()
-		r, s, err := a.refreshRecord(tx, hash, now)
+		r, s, err := a.refreshRecord(tx, refresh, now)
 		if err != nil {
 			return err
 		}
@@ -119,16 +119,11 @@ func (a *Auth) Refresh(ctx context.Context, refresh string) (Result, error) {
 			if err := store.Put(tx, store.Refresh, hash, r); err != nil {
 				return err
 			}
-			// Rotating this token wipes its predecessor's sealed copy of
-			// it: the grace for that one is over.
+			// Replacing this token ends its predecessor's grace, and with
+			// it the sealed copy of this one: a session keeps the records of
+			// two tokens, the current one and the one before (A58).
 			if len(r.Predecessor) > 0 {
-				p := new(storepb.Refresh)
-				if err := store.Get(tx, store.Refresh, r.Predecessor, p); err == nil {
-					p.Successor = nil
-					if err := store.Put(tx, store.Refresh, r.Predecessor, p); err != nil {
-						return err
-					}
-				} else if !errors.Is(err, store.ErrNotFound) {
+				if err := a.retireOne(tx, s.Id, r.Predecessor, now); err != nil {
 					return err
 				}
 			}
@@ -168,10 +163,18 @@ func (a *Auth) Refresh(ctx context.Context, refresh string) (Result, error) {
 }
 
 // refreshRecord reads a refresh token's record and its session, which must
-// be a live bearer session; anything else is store.ErrNotFound.
-func (a *Auth) refreshRecord(tx *bolt.Tx, hash []byte, now int64) (*storepb.Refresh, *storepb.Session, error) {
+// be a live bearer session; anything else is store.ErrNotFound. A replaced
+// token whose record is gone gives one that says so, with no successor (A58).
+func (a *Auth) refreshRecord(tx *bolt.Tx, token string, now int64) (*storepb.Refresh, *storepb.Session, error) {
 	r := new(storepb.Refresh)
-	if err := store.Get(tx, store.Refresh, hash, r); err != nil {
+	err := store.Get(tx, store.Refresh, secrets.Hash(token), r)
+	if errors.Is(err, store.ErrNotFound) {
+		sid, err := a.replacedRefresh(tx, token)
+		if err != nil {
+			return nil, nil, err
+		}
+		r = &storepb.Refresh{SessionId: sid, Replaced: 1, Named: true}
+	} else if err != nil {
 		return nil, nil, err
 	}
 	s := new(storepb.Session)
@@ -272,12 +275,11 @@ func (a *Auth) SignOutRefresh(ctx context.Context, refresh string) error {
 	if refresh == "" {
 		return nil
 	}
-	hash := secrets.Hash(refresh)
 	var user, sid string
 	var ended bool
 	err := a.db.Update(func(tx *bolt.Tx) error {
 		user, sid, ended = "", "", false
-		_, s, err := a.refreshRecord(tx, hash, a.now().UnixNano())
+		_, s, err := a.refreshRecord(tx, refresh, a.now().UnixNano())
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
 		}

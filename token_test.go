@@ -271,8 +271,8 @@ func TestRefreshTokensEnd(t *testing.T) {
 	if _, err := k.Finish(ctx, up.Token); err != nil {
 		t.Fatal(err)
 	}
-	// The old token stays, used, to catch reuse; a new one is issued.
-	if n := count(); n != 2 {
+	// The old token needs no record to be known as a used one (A58); a new one is issued.
+	if n := count(); n != 1 {
 		t.Errorf("%d refresh tokens after a step-up", n)
 	}
 	k.Revoke(k.ctx, "u1", res.Session.ID)

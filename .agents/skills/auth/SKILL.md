@@ -575,6 +575,9 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
 - **`Session.Factors`** (A57) holds one proof a method, the newest; one that says
   `Verified` is kept apart. A device's label is cleaned as a factor's is (64
   characters), and `Client.UserAgent` is cut at 256 bytes.
+- **A refresh token** (A58) is 110 characters long, where it was 43. Keep it as
+  opaque text of any length. `Sweep` may stop half way when `ctx` ends; the next one
+  does the rest.
 
 ## Out of v0.6
 

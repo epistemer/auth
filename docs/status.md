@@ -3,6 +3,25 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-26: two refresh records a session (A58, ADR 0015)
+
+- **Landed:** Refresh keeps two records a session, whatever its age. A refresh
+  token names its session, so a replaced one is known, and ends the session,
+  without a record. `Sweep` reads first and removes 500 records to a write
+  transaction, judging each again.
+- **Tests:** `TestRefreshKeepsTwoRecords`, `TestAnyReplacedTokenEndsTheSession` (a
+  refresh, a sign-out, after a step-up, after two changes of the secret),
+  `TestAMadeUpRefreshTokenEndsNothing`, `TestRefreshTokensFromBefore`,
+  `TestSweepWritesALittleAtATime`, `TestSweepStopped`, `TestSweepJudgesAgain` and
+  `TestAPurposeWithoutAKey`. `TestRefreshTokensEnd` counts one record after a
+  step-up, where it counted two.
+- **In numbers:** beside a sweep over 550,000 records another write waits for 24 ms
+  at most.
+- **Learned:** a planted fault showed that the new key purpose wasn't in the list of
+  those derived, so its MAC had an empty key and every test passed. The list is one
+  now, for the code and its test, and a purpose without a key panics.
+- **Next:** a review by Gemini.
+
 ## 2026-12-26: one proof a method (A57)
 
 - **Landed:** a session keeps one proof a method, the newest. A proof that says

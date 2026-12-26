@@ -5,11 +5,13 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -204,16 +206,52 @@ func bearerToken(h []string) string {
 }
 
 // issueRefresh makes a refresh token for a session, in tx (§5.6.8). The
-// rotation and its grace come with Refresh.
+// rotation and its grace come with Refresh. The caller stores s afterwards:
+// the first token under a secret adds its family to it.
+//
+// A token is the session's ID, the session's family and 256 random bits, with
+// a dot between them (A58). The family is an HMAC of the ID, the same in every
+// token of the session, and s keeps its SHA-256. So whoever presents one held
+// a token of that session, and one with no record is a replaced one
+// (replacedRefresh). It is no secret beside the random part, which alone
+// refreshes.
 func (a *Auth) issueRefresh(tx *bolt.Tx, s *storepb.Session) (string, error) {
-	token, hash := secrets.NewToken()
-	r := &storepb.Refresh{SessionId: s.Id, Issued: a.now().UnixNano()}
+	random, _ := secrets.NewToken()
+	family := b64.EncodeToString(a.keys.MAC(secrets.Refreshes, []byte(s.Id)))
+	if h := secrets.Hash(family); !holds(s.RefreshFamilies, h) {
+		s.RefreshFamilies = append(s.RefreshFamilies, h)
+	}
+	token := s.Id + "." + family + "." + random
+	hash := secrets.Hash(token)
+	r := &storepb.Refresh{SessionId: s.Id, Issued: a.now().UnixNano(), Named: true}
 	if err := store.Put(tx, store.Refresh, hash, r); err != nil {
 		return "", err
 	}
-	// The index's key names the token by its hash in hex (a key part holds
-	// no zero byte); its value is the hash itself.
-	return token, store.B(tx, store.RefreshBySession).Put(store.Key([]byte(s.Id), []byte(hex.EncodeToString(hash))), hash)
+	return token, store.B(tx, store.RefreshBySession).Put(refreshIndex(s.Id, hash), hash)
+}
+
+// replacedRefresh returns the session a refresh token with no record names,
+// if it is live and the token holds one of its families: a token that was
+// replaced, however long ago. Anything else is store.ErrNotFound.
+func (a *Auth) replacedRefresh(tx *bolt.Tx, token string) (string, error) {
+	sid, rest, ok := strings.Cut(token, ".")
+	family, random, two := strings.Cut(rest, ".")
+	if !ok || !two || sid == "" || random == "" || strings.Contains(random, ".") {
+		return "", store.ErrNotFound
+	}
+	s := new(storepb.Session)
+	if err := store.Get(tx, store.Sessions, []byte(sid), s); err != nil {
+		return "", err
+	}
+	if !holds(s.RefreshFamilies, secrets.Hash(family)) {
+		return "", store.ErrNotFound
+	}
+	return sid, nil
+}
+
+// holds reports whether hash is one of hashes.
+func holds(hashes [][]byte, hash []byte) bool {
+	return slices.ContainsFunc(hashes, func(h []byte) bool { return subtle.ConstantTimeCompare(h, hash) == 1 })
 }
 
 // issueRefreshAfter is issueRefresh for a token that replaces prev.
@@ -231,43 +269,73 @@ func (a *Auth) issueRefreshAfter(tx *bolt.Tx, s *storepb.Session, prev []byte) (
 	return token, store.Put(tx, store.Refresh, h, r)
 }
 
-// retireRefresh marks every refresh token of a session used, with no
-// successor, in tx, as a step-up does: the client gets new ones, and one of
-// the old used again is reuse, which ends the session.
+// retireRefresh ends every refresh token of a session, in tx, as a step-up
+// does: the client gets new ones, and one of the old used again is reuse,
+// which ends the session. A token that names its session needs no record for
+// that (A58); an older one is marked used, with no successor.
 func (a *Auth) retireRefresh(tx *bolt.Tx, sid string) error {
-	now := a.now().UnixNano()
-	return store.Scan(tx, store.RefreshBySession, store.Prefix([]byte(sid)), func(_, v []byte) error {
-		r := new(storepb.Refresh)
-		if err := store.Get(tx, store.Refresh, v, r); err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil
-			}
-			return err
-		}
-		if r.Replaced == 0 {
-			r.Replaced = now
-		}
-		r.Successor = nil
-		return store.Put(tx, store.Refresh, v, r)
-	})
-}
-
-// endRefresh removes every refresh token of a session, in tx: an ended
-// session's are refused at once.
-func endRefresh(tx *bolt.Tx, sid string) error {
-	var keys, hashes [][]byte
-	err := store.Scan(tx, store.RefreshBySession, store.Prefix([]byte(sid)), func(k, v []byte) error {
-		keys, hashes = append(keys, k), append(hashes, v)
+	var hashes [][]byte
+	err := store.Scan(tx, store.RefreshBySession, store.Prefix([]byte(sid)), func(_, v []byte) error {
+		hashes = append(hashes, v)
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	for i, k := range keys {
-		if err := store.Delete(tx, store.Refresh, hashes[i]); err != nil {
+	now := a.now().UnixNano()
+	for _, h := range hashes {
+		if err := a.retireOne(tx, sid, h, now); err != nil {
 			return err
 		}
-		if err := store.Delete(tx, store.RefreshBySession, k); err != nil {
+	}
+	return nil
+}
+
+// retireOne is retireRefresh for the token with this hash, if it has a record.
+func (a *Auth) retireOne(tx *bolt.Tx, sid string, hash []byte, now int64) error {
+	r := new(storepb.Refresh)
+	err := store.Get(tx, store.Refresh, hash, r)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return err
+	case r.Named:
+		return deleteRefresh(tx, sid, hash)
+	}
+	if r.Replaced == 0 {
+		r.Replaced = now
+	}
+	r.Successor = nil
+	return store.Put(tx, store.Refresh, hash, r)
+}
+
+// refreshIndex is a refresh token's key in the index by session. It names the
+// token by its hash in hex: a key part holds no zero byte.
+func refreshIndex(sid string, hash []byte) []byte {
+	return store.Key([]byte(sid), []byte(hex.EncodeToString(hash)))
+}
+
+func deleteRefresh(tx *bolt.Tx, sid string, hash []byte) error {
+	if err := store.Delete(tx, store.Refresh, hash); err != nil {
+		return err
+	}
+	return store.Delete(tx, store.RefreshBySession, refreshIndex(sid, hash))
+}
+
+// endRefresh removes every refresh token of a session, in tx: an ended
+// session's are refused at once.
+func endRefresh(tx *bolt.Tx, sid string) error {
+	var hashes [][]byte
+	err := store.Scan(tx, store.RefreshBySession, store.Prefix([]byte(sid)), func(_, v []byte) error {
+		hashes = append(hashes, v)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, h := range hashes {
+		if err := deleteRefresh(tx, sid, h); err != nil {
 			return err
 		}
 	}

@@ -6,7 +6,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendments A54, A55, A56 and A57, in the root module.
+Amendments A54, A55, A56, A57 and A58, in the root module.
 
 ### Added
 
@@ -31,6 +31,11 @@ Amendments A54, A55, A56 and A57, in the root module.
 - A device's label is cleaned as a factor's is: 64 characters, no control
   characters. A client's name (`Client.UserAgent`) is cut at 256 bytes, and
   control characters and bytes that are no text are dropped (A57).
+- Refresh keeps two records a session, whatever its age (A58). A refresh token is
+  110 characters long, where it was 43: an app that keeps it in a column or checks
+  its length needs room for it. Tokens from before go on working.
+- `Sweep` removes a few hundred records to a write transaction. Stopped half way,
+  it leaves the rest to the next (A58).
 
 ### Security
 

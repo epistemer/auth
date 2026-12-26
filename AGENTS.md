@@ -24,9 +24,8 @@ permissions (`auth/access`).
   code, a token, a key.
 - Randomness comes from `crypto/rand` only. Secrets are compared in constant
   time.
-- zp (`/home/epistemer/zp`) is private and read-only. Keep its names and the
-  detail of its weaknesses out of this repository, which is public: examples
-  and tests use a toy shop.
+- This repository is public: examples and tests use a toy shop, never a
+  private app's names or details.
 - Every working session adds an entry to docs/status.md.
 
 ## Skills

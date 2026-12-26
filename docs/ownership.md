@@ -73,9 +73,8 @@ up where the last one stopped.
 
 - **v1.0.0 is your call.** Tagging it promises that the API, the stored
   formats and the rules won't break, so Claude doesn't tag it on its own.
-- **zp stays read-only and private.** Comparisons with zp run on a copy in a
-  scratch folder. None of its names, and no detail of its weaknesses, enters
-  this repository, which is public: tests and examples use a toy shop.
+- **This repository is public.** Examples and tests use a toy shop, never a
+  private app's names or details.
 - **Quotas.** agy uses your Gemini quota, and Claude's sessions have context
   limits. Batches of delegations check `agy_status` first.
 - **Safety checks still apply.** Claude leaves blocked git operations to you

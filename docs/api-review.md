@@ -74,6 +74,7 @@ of `go doc -all` against §4's declarations, then each field list and the
 | `Invite` | an invitation token | `TestInviteAccept`, `TestInviteNotSent` |
 | `Factors`, `FactorInfo`, `RemoveFactor`, `ResetFactors` | A15 | `TestFactors`, `TestRecoveryCodesAndFactors`, `TestEnrollRecheckedInTransaction` |
 | `DeleteUser` | everything auth holds for the user (A19) | `TestDeleteUser` |
+| `AddressChanged` | A55; every session but one, the devices and what is under way, in one write | `TestAddressChanged`, `TestAddressChangedKeepsOnlyTheUsersOwn`, `TestKeptSessionStaysFresh`, `TestAddressChangedWhileHashing`, `TestAddressChangedRaces`, `TestAddressChangedBeforeTheCommit` |
 | `Sweep` | removes what has expired | `TestSweep`, `TestSweepLinks`, `TestSweepDevices`, `TestSweepRefresh` |
 | `Rekey` | re-seals under the current secret | `TestRekey`, `TestRekeyReportsLost`, `TestRecoveryCodesAcrossRotations` |
 

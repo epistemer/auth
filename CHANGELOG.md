@@ -6,6 +6,24 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Amendment A55, in the root module.
+
+### Added
+- `(*Auth).AddressChanged(ctx, id, keep)` (A55): for an app to call when a user's
+  email or phone changes. In one transaction it ends the user's sessions but
+  `keep`, forgets the devices and cancels every flow, link and invitation under
+  way. Events: `address.changed`, and `session.ended` and `device.removed` with
+  reason `address_changed`.
+
+### Security
+- A code, a recovery link or an invitation is refused once the address it was
+  sent to is no longer the user's (A55), as an expired one is, and a flow already
+  past it can't set a password or make a session. Nothing to change in an app.
+  The `Directory` is asked for an address at more steps than before.
+- Two proofs of one method make one factor (A55). With an emailed code as a first
+  method, a code to the old address and one to the new counted as two and
+  verified the session.
+
 ## [v0.13.0] - 2026-12-25
 
 Amendment A52, in the root module and `authschema`, released together with

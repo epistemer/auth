@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"encoding/hex"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -402,4 +404,192 @@ func newBearerKitGrace(t *testing.T, grace time.Duration) *kit {
 	k := newBearerKit(t)
 	k.cfg.(*config).grace = grace
 	return k
+}
+
+// refreshRecords counts the records of refresh tokens, and those in the index.
+func (k *kit) refreshRecords(t *testing.T) (records, index int) {
+	t.Helper()
+	if err := k.db.View(func(tx *bolt.Tx) error {
+		if err := store.Scan(tx, store.Refresh, nil, func(_, _ []byte) error { records++; return nil }); err != nil {
+			return err
+		}
+		return store.Scan(tx, store.RefreshBySession, nil, func(_, _ []byte) error { index++; return nil })
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return records, index
+}
+
+// refreshes refreshes n times from tok, a minute apart, and returns every token there was.
+func (k *kit) refreshes(t *testing.T, tok string, n int) []string {
+	t.Helper()
+	all := []string{tok}
+	for range n {
+		k.clock.advance(time.Minute)
+		r, err := k.Refresh(k.ctx, all[len(all)-1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, r.Refresh)
+	}
+	return all
+}
+
+func (k *kit) recorded(kind string) bool {
+	return slices.ContainsFunc(k.events.all, func(e Event) bool { return e.Kind == kind })
+}
+
+// A58: Refresh keeps two records a session, whatever its age.
+func TestRefreshKeepsTwoRecords(t *testing.T) {
+	k := newBearerKit(t)
+	k.refreshes(t, bearerSignIn(t, k).Refresh, 30)
+	if r, i := k.refreshRecords(t); r != 2 || i != 2 {
+		t.Errorf("%d records and %d in the index after 30 refreshes, want 2", r, i)
+	}
+}
+
+// §5.6.8, A58: a token replaced long ago ends the session all the same, though no record of it
+// is left, also when the secret was changed twice since, and after a step-up.
+func TestAnyReplacedTokenEndsTheSession(t *testing.T) {
+	const old = 3 // of 30
+	for name, c := range map[string]struct {
+		before func(t *testing.T, k *kit, res Result) (current string)
+		use    func(k *kit, tok string) error
+		kind   string
+	}{
+		"used again": {nil, func(k *kit, tok string) error { _, err := k.Refresh(k.ctx, tok); return err }, "refresh.reused"},
+		"signed out": {nil, func(k *kit, tok string) error { return k.SignOutRefresh(k.ctx, tok) }, "session.ended"},
+		"after a step-up": {func(t *testing.T, k *kit, res Result) string {
+			ctx := withSession(k.ctx, res.Session)
+			up, err := k.StepUp(ctx, res.Session)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := k.Prove(ctx, up.Token, Password(goodPassword)); err != nil {
+				t.Fatal(err)
+			}
+			next, err := k.Finish(ctx, up.Token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r, i := k.refreshRecords(t); r != 1 || i != 1 {
+				t.Errorf("%d records and %d in the index after a step-up, want 1", r, i)
+			}
+			return next.Refresh
+		}, func(k *kit, tok string) error { _, err := k.Refresh(k.ctx, tok); return err }, "refresh.reused"},
+		"after two changes of the secret": {func(t *testing.T, k *kit, res Result) string {
+			tok := res.Refresh
+			for _, letter := range []string{"n", "m"} {
+				k.withSecret(t, strings.Repeat(letter, 32))
+				all := k.refreshes(t, tok, 2)
+				tok = all[2]
+			}
+			if n := len(k.sessionRecord(t, res.Session.ID).RefreshFamilies); n != 3 {
+				t.Errorf("the session knows the tokens of %d secrets, want 3", n)
+			}
+			if r, _ := k.refreshRecords(t); r != 2 {
+				t.Errorf("%d records after two changes of the secret, want 2", r)
+			}
+			return tok
+		}, func(k *kit, tok string) error { _, err := k.Refresh(k.ctx, tok); return err }, "refresh.reused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newBearerKit(t)
+			res := bearerSignIn(t, k)
+			all := k.refreshes(t, res.Refresh, 30)
+			current := all[len(all)-1]
+			if c.before != nil {
+				res.Refresh = current
+				current = c.before(t, k, res)
+			}
+			k.events.all = nil
+			if err := c.use(k, all[old]); err != nil && !errors.Is(err, ErrNoSession) {
+				t.Fatal(err)
+			}
+			if !k.recorded(c.kind) {
+				t.Errorf("no %s", c.kind)
+			}
+			if _, err := k.Refresh(k.ctx, current); !errors.Is(err, ErrNoSession) {
+				t.Errorf("the current token goes on: %v", err)
+			}
+		})
+	}
+}
+
+// withSecret gives k another secret, as a restart with a new one does; the one before it is
+// forgotten too.
+func (k *kit) withSecret(t *testing.T, secret string) {
+	t.Helper()
+	keys, err := secrets.New([]byte(secret), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.keys = keys
+}
+
+// What only looks like a token of the session ends nothing: whoever knows the session's ID, or
+// has a token of another of the user's sessions, can't sign its owner out.
+func TestAMadeUpRefreshTokenEndsNothing(t *testing.T) {
+	k := newBearerKit(t)
+	res, other := bearerSignIn(t, k), bearerSignIn(t, k)
+	part := func(tok string, i int) string { return strings.Split(tok+"..", ".")[i] }
+	random, _ := secrets.NewToken()
+	for _, tok := range []string{
+		"", ".", "..", "a.b.c", "made-up", string(res.Session.ID), string(res.Session.ID) + "..",
+		string(res.Session.ID) + "." + random + "." + random,
+		string(res.Session.ID) + "." + part(other.Refresh, 1) + "." + random,
+		"nobody." + part(res.Refresh, 1) + "." + random,
+		string(res.Session.ID) + "\x00." + part(res.Refresh, 1) + "." + random,
+		res.Refresh + ".",
+		"." + res.Refresh,
+	} {
+		if _, err := k.Refresh(k.ctx, tok); !errors.Is(err, ErrNoSession) {
+			t.Errorf("Refresh(%q): %v", tok, err)
+		}
+		if err := k.SignOutRefresh(k.ctx, tok); err != nil {
+			t.Errorf("SignOutRefresh(%q): %v", tok, err)
+		}
+	}
+	for _, tok := range []string{res.Refresh, other.Refresh} {
+		if _, err := k.Refresh(k.ctx, tok); err != nil {
+			t.Errorf("a session ended: %v", err)
+		}
+	}
+}
+
+// A token made before A58 names no session. Its record stays while the session lives, so it is
+// still known when it comes back.
+func TestRefreshTokensFromBefore(t *testing.T) {
+	k := newBearerKit(t)
+	res := bearerSignIn(t, k)
+	old, hash := secrets.NewToken()
+	if err := k.db.Update(func(tx *bolt.Tx) error {
+		if err := endRefresh(tx, string(res.Session.ID)); err != nil {
+			return err
+		}
+		var s storepb.Session
+		if err := store.Get(tx, store.Sessions, []byte(res.Session.ID), &s); err != nil {
+			return err
+		}
+		s.RefreshFamilies = nil
+		if err := store.Put(tx, store.Sessions, []byte(s.Id), &s); err != nil {
+			return err
+		}
+		if err := store.Put(tx, store.Refresh, hash, &storepb.Refresh{SessionId: s.Id, Issued: k.now().UnixNano()}); err != nil {
+			return err
+		}
+		return store.B(tx, store.RefreshBySession).Put(store.Key([]byte(s.Id), []byte(hex.EncodeToString(hash))), hash)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	all := k.refreshes(t, old, 10)
+	if r, i := k.refreshRecords(t); r != 3 || i != 3 {
+		t.Errorf("%d records and %d in the index, want the old one's and two", r, i)
+	}
+	if _, err := k.Refresh(k.ctx, old); !errors.Is(err, ErrNoSession) || !k.recorded("refresh.reused") {
+		t.Errorf("the old token used again: %v", err)
+	}
+	if _, err := k.Refresh(k.ctx, all[10]); !errors.Is(err, ErrNoSession) {
+		t.Errorf("the current token goes on: %v", err)
+	}
 }

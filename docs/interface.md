@@ -1322,7 +1322,7 @@ the OIDC section add their own.
 ### 5.6 Sessions and tokens
 
 1. Session, refresh, device, flow and link tokens are 256 random bits. Only
-   their SHA-256 is stored.
+   their SHA-256 is stored. A refresh token names its session as well *(A58)*.
 2. A session ends at its idle lifetime (`session.idle`, or
    `session.remembered_idle` with `Remember`) or at `session.lifetime`,
    whichever comes first. `Seen` is written at most once a minute.
@@ -1352,6 +1352,9 @@ the OIDC section add their own.
    for `refresh.grace` after a replacement, the replaced token returns the
    same successor. The successor is kept that long encrypted under a key
    derived from the replaced token, so the store alone can't produce it.
+   *(A58)* Refresh keeps two records a session, whatever its age, and knows a
+   replaced token however old it is
+   ([ADR 0015](adr/0015-refresh-tokens-name-their-session.md)).
 9. Claims are JSON values. Auth doesn't interpret them. They are a display
    cache: a decision about money reads the ledger.
 10. `Finish`, `Refresh` and `Reissue` refuse a disabled user. The app ends a
@@ -2469,3 +2472,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A52 | 2026-12-25 | §4.14, §5.8.2 | `throttle.first`, an optional key: the first wait after `throttle.free` failures of a user or a pair, where it was fixed at a second. An app whose rule is one wait after five failures (`throttle.first` equal to `throttle.ceiling`) could only have it doubling from a second. The address's counter keeps the second: it counts whoever shares the address. Default unchanged. Additive, under neozp D19 |
 | A56 | 2026-12-26 | §5.8.1, §5.8.7, §5.8.9 | Tries at a code are bounded by the code, its sends, the address and the pair, and no longer by a counter of the user's. A proof that had no code to compare isn't counted. No signature changes ([ADR 0007](adr/0007-throttle-counters.md)) |
 | A57 | 2026-12-26 | §5.7.7, §5.7.8, §4.3 | A session keeps one proof a method, the newest, where a step-up only added its own: `Session.Factors` holds no two proofs of a method, unless one of them says `Verified`. A device's label is cleaned as a factor's is, and a client's name is cut. No signature changes |
+| A58 | 2026-12-26 | §5.6.1, §5.6.8, §8 | Refresh keeps two records a session, whatever its age. A refresh token names its session, so a replaced one is known without a record. It stays opaque and is 110 characters long, where it was 43. `Sweep` reads first and removes a few hundred records at a time; stopped half way, it leaves the rest to the next. No signature changes ([ADR 0015](adr/0015-refresh-tokens-name-their-session.md)) |

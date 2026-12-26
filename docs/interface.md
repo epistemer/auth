@@ -1444,6 +1444,10 @@ the OIDC section add their own.
    resolves, the key is the user's ID; otherwise it is the login normalized
    (NFKC, lower case, no surrounding space), so spelling a login differently
    buys no extra tries, and an unknown login is counted like a known one.
+   *(A56)* A try at a code sent to an address is bounded by the code
+   (`code.tries`), its sends (`code.hourly`), the client address and the pair,
+   and no longer by a counter of the user's. A proof that had no code to
+   compare isn't counted.
 2. After `throttle.free` failures, each further failure doubles a wait that
    starts at `throttle.first`, one second by default, and stops at
    `throttle.ceiling`, also when `throttle.first` is longer. Where the two are
@@ -1468,11 +1472,12 @@ the OIDC section add their own.
 7. There is no permanent lockout. What remains: a user with no registered
    device can be slowed, up to the ceiling, by someone who keeps failing
    against their login from many addresses. That is the price of bounding
-   distributed guessing, and the README says so.
+   distributed guessing of a password or a second factor, and the README says
+   so.
 8. Counters are written with `Batch` ([ADR 0002](adr/0002-throttle-writes.md)).
 9. The client address is `WithClientAddr`'s answer, or the connection's peer
    address without it. A request with no address is throttled per user
-   only.
+   only, and a code sent to an address by its own tries and sends (A56).
 
 ### 5.9 CSRF
 
@@ -2529,3 +2534,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A52 | 2026-12-25 | §4.14, §5.8.2 | `throttle.first`, an optional key: the first wait after `throttle.free` failures of a user or a pair, where it was fixed at a second. An app whose rule is one wait after five failures (`throttle.first` equal to `throttle.ceiling`) could only have it doubling from a second. The address's counter keeps the second: it counts whoever shares the address. Default unchanged. Additive, under neozp D19 |
 | A54 | 2026-12-25 | §4.5, §5.2.4 | `HashPassword` and `SetHashedPassword`: the slow half of `SetPassword` before the app takes a lock or makes the user. An app that sets the first password in the transaction that makes the member held its lock on the staff for as long as a hash takes, and for its turn among `password.concurrency`. A password judged without the user's name or an address is refused as the app's mistake. The Directory has to find the user, so a member that a transaction makes gets the password once it commits. Additive; locked by epistemer on 2026-12-26. A53 (`With`, #69) was dropped the same day, and its number stays unused |
 | A55 | 2026-12-26 | §4.5, §5.3.8–9, §5.7.2, §6.4, §7 | What happens to an address that is no longer the user's. A code, a link or an invitation sent to it is refused, and a flow it proved goes no further, with the answers an expired one gets; no new API. `AddressChanged(ctx, id, keep)` ends the other sessions, forgets the devices and cancels what is under way, in one write. Two proofs of one method are one factor, so a code to the old address and one to the new don't verify a session. Decided by epistemer on 2026-12-26 ("Add both to auth"). A53 and A54 are taken by open pull requests |
+| A56 | 2026-12-26 | §5.8.1, §5.8.7, §5.8.9 | Tries at a code are bounded by the code, its sends, the address and the pair, and no longer by a counter of the user's. A proof that had no code to compare isn't counted. No signature changes ([ADR 0007](adr/0007-throttle-counters.md)) |

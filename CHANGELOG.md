@@ -6,7 +6,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendments A54 and A55, in the root module.
+Amendments A54, A55 and A56, in the root module.
 
 ### Added
 
@@ -17,6 +17,14 @@ Amendments A54 and A55, in the root module.
   `keep`, forgets the devices and cancels every flow, link and invitation under
   way. Events: `address.changed`, and `session.ended` and `device.removed` with
   reason `address_changed`.
+
+### Changed
+
+- Tries at a code are bounded by the code, its sends, the address and the pair,
+  and no longer by a counter of the user's (A56).
+- A proof that had no code to compare isn't counted (A56). An app that answers for a
+  login nobody has by proving a code on a flow of its own calls `Challenge` first, or
+  that try isn't counted.
 
 ### Security
 

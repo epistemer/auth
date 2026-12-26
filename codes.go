@@ -401,7 +401,8 @@ func newCode(n int) (string, error) {
 
 // proveCode checks a code. The try is counted before the code is compared,
 // in the same transaction, and the code is burnt by its last try or its
-// first success (§5.3.4).
+// first success (§5.3.4). A proof that had no code to compare isn't counted
+// against the client (A56).
 func (a *Auth) proveCode(ctx context.Context, token string, hash []byte, rec *storepb.Flow, v view, method, code string) (Flow, error) {
 	before := a.flowOut(token, rec, v)
 	sub, err := a.subjectFor(ctx, rec)
@@ -417,7 +418,7 @@ func (a *Auth) proveCode(ctx context.Context, token string, hash []byte, rec *st
 		return before, err
 	}
 	var channel []byte
-	reason := ""
+	reason, compared := "", false
 	err = a.db.Update(func(tx *bolt.Tx) error {
 		cur := new(storepb.Flow)
 		if err := store.Get(tx, store.Flows, hash, cur); err != nil {
@@ -441,6 +442,7 @@ func (a *Auth) proveCode(ctx context.Context, token string, hash []byte, rec *st
 		}
 		cs := cur.Codes[i]
 		cs.Tries++
+		compared = true
 		// The MAC is checked whatever the login, so every try costs the
 		// same; an unknown login's code was never sent, and nothing matches.
 		match := a.keys.Verify(secrets.Codes, cs.Mac, hash, []byte{byte(cur.Purpose)}, []byte(method), []byte(code))
@@ -475,6 +477,12 @@ func (a *Auth) proveCode(ctx context.Context, token string, hash []byte, rec *st
 	}
 	if reason != "" {
 		a.record(ctx, Event{Kind: "proof.refused", User: UserID(rec.UserId), Session: SessionID(rec.SessionId), Method: method, Reason: reason})
+		// Where there was no code to compare it with, it was no guess (A56).
+		if !compared {
+			if err := a.refund(at); err != nil {
+				return before, err
+			}
+		}
 		return before, ErrBadCode
 	}
 	// A ProveAddress flow has no user to ask about (§5.16.17).

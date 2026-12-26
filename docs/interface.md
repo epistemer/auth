@@ -1406,13 +1406,13 @@ the OIDC section add their own.
    has `TrustDevices`, a registered device of that user.
 2. The second methods are the user's enrolled factors (TOTP, and later a
    passkey) and a recovery code. A user with no enrolled factor has the code
-   sent to an address instead, when the `Directory` returns one. Once a
-   factor is enrolled, a code sent to an address is no longer a second proof
-   for that user: a mailbox must not be a way around an authenticator. Two
-   proofs that reach the user through one address count as one, and so do two
-   of one method, such as a code to an address before it changed and one after
-   *(A55)*; a proof with an `Address` (an identity's verified email) counts as one that came
-   through that address (A25).
+   sent to an address instead, when the `Directory` returns one. Once a factor
+   is enrolled, a code sent to an address is no longer a second proof for that
+   user: a mailbox must not be a way around an authenticator. Two proofs that
+   reach the user through one address count as one, and so do two of one
+   method, such as a code to an address before it changed and one after
+   *(A55)*; a proof with an `Address` (an identity's verified email) counts as
+   one that came through that address (A25).
 3. `Ready` is true when the session would be verified, or when the policy
    has `AllowUnverified` and the first method is proven.
 4. When the policy needs verification and the user has no second method,

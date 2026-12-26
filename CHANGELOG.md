@@ -22,7 +22,9 @@ Amendments A54, A55 and A56, in the root module.
 
 - Tries at a code are bounded by the code, its sends, the address and the pair,
   and no longer by a counter of the user's (A56).
-- A proof that had no code to compare isn't counted (A56).
+- A proof that had no code to compare isn't counted (A56). An app that answers for a
+  login nobody has by proving a code on a flow of its own calls `Challenge` first, or
+  that try isn't counted.
 
 ### Security
 

@@ -3,9 +3,12 @@ package auth
 import (
 	"context"
 	"fmt"
+	"strings"
+	"unicode"
 
 	"github.com/epistemer/errors"
 	bolt "go.etcd.io/bbolt"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/epistemer/auth/internal/password"
 	"github.com/epistemer/auth/internal/store"
@@ -69,14 +72,84 @@ func (a *Auth) SetPassword(ctx context.Context, id UserID, pw string) error {
 	if err != nil {
 		return err
 	}
-	if err := a.CheckPassword(ctx, pw, hints...); err != nil {
-		return err
-	}
-	phc, err := a.hasher.Hash(ctx, pw)
+	h, err := a.HashPassword(ctx, pw, hints...)
 	if err != nil {
 		return err
 	}
-	replaced, ended, err := a.storePassword(id, phc, "")
+	return a.setPassword(ctx, u, h)
+}
+
+// HashedPassword is a new password that HashPassword judged and hashed, for
+// SetHashedPassword. It prints as its name only.
+type HashedPassword struct {
+	phc   string
+	hints map[string]bool // what it was judged against, folded
+}
+
+func (h HashedPassword) String() string   { return "hashed password" }
+func (h HashedPassword) GoString() string { return h.String() }
+
+// HashPassword does the slow part of SetPassword before a user is there, or
+// before the app takes a lock (A54): it judges pw as any new password, and
+// hashes it. hints are the user's name and every address, as the Directory
+// will give them, and whatever else CheckPassword would get.
+func (a *Auth) HashPassword(ctx context.Context, pw string, hints ...string) (HashedPassword, error) {
+	if err := a.CheckPassword(ctx, pw, hints...); err != nil {
+		return HashedPassword{}, err
+	}
+	phc, err := a.hasher.Hash(ctx, pw)
+	if err != nil {
+		return HashedPassword{}, err
+	}
+	h := HashedPassword{phc: phc, hints: map[string]bool{}}
+	for _, hint := range hints {
+		h.hints[foldHint(hint)] = true
+	}
+	return h, nil
+}
+
+// foldHint is a hint as SetHashedPassword compares it: an address like the
+// ones that auth counts, and a name in one case and width.
+func foldHint(s string) string {
+	if a := normalizeAddr(s); strings.Contains(a, "@") || a != "" && !strings.ContainsFunc(s, unicode.IsLetter) {
+		return a
+	}
+	return strings.ToLower(strings.TrimSpace(norm.NFKC.String(s)))
+}
+
+// SetHashedPassword is SetPassword for a password that HashPassword judged. It
+// hashes nothing, so a transaction that holds a lock can call it. The Directory
+// has to find the user, so one that a transaction makes is there once it
+// commits. A password that wasn't judged against the user's name and addresses,
+// as the Directory gives them now, is an error of the app's and no refusal:
+// nothing is set.
+func (a *Auth) SetHashedPassword(ctx context.Context, id UserID, h HashedPassword) error {
+	if err := validID(id); err != nil {
+		return err
+	}
+	if h.phc == "" {
+		return errors.New("auth: SetHashedPassword needs a password from HashPassword")
+	}
+	u, err := a.user(ctx, id)
+	if err != nil {
+		return err
+	}
+	hints, err := a.userHints(ctx, u)
+	if err != nil {
+		return err
+	}
+	for _, hint := range hints {
+		if hint = foldHint(hint); hint != "" && !h.hints[hint] {
+			return errors.New("auth: SetHashedPassword: HashPassword wasn't given the user's name and every address")
+		}
+	}
+	return a.setPassword(ctx, u, h)
+}
+
+// setPassword stores a judged password, and tells what that did.
+func (a *Auth) setPassword(ctx context.Context, u User, h HashedPassword) error {
+	id := u.ID
+	replaced, ended, err := a.storePassword(id, h.phc, "")
 	if err != nil {
 		return err
 	}

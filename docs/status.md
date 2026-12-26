@@ -40,6 +40,24 @@ taken for you, what's next, and what's waiting on you.
   #69 and #71 (A53, A54) are released first. The nested modules don't change.
 - **Waiting on you:** nothing.
 
+## 2026-12-25: a password hashed before the lock (A54)
+
+- **Found by** a review of an app that sets a new member's password in the
+  transaction that makes them: it hashed while it held its lock on the staff.
+- **Landed:** `HashPassword` and `SetHashedPassword`, the two halves of
+  `SetPassword`, which is made of them now.
+- **Tests:** `hashed_test.go`: the same refusals, a change that ends the sessions
+  and sends the notice, what prints, and a password that was judged without the
+  user's name or phone, or never.
+- **How it got in:** `SetPassword` was made for seeding and admin tools, where
+  nobody waits for it.
+- **Decided by you (2026-12-26):** locked, and on its own. A53 (`With`, #69) is
+  dropped: a message for something that a transaction records goes out from a
+  job that the transaction queues, which starts the recovery itself.
+- **What it doesn't do:** the `Directory` has to find the user, so a member that a
+  transaction makes gets the password once that has committed.
+- **Next:** a review by Gemini, then a tag of the root module.
+
 ## 2026-12-25: v0.13.0 and authschema/v0.5.0
 
 - **In them:** A52 (#68), the first wait, below.

@@ -3,6 +3,19 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-26: one proof a method (A57)
+
+- **Landed:** a session keeps one proof a method, the newest. A proof that says
+  `Verified` is kept apart, so an old one neither lends its mark to a new one nor
+  goes for it. A device's label is cleaned as a factor's is, and a client's name
+  is cut.
+- **Tests:** `TestASessionKeepsTheNewestProof`, `TestNewestProofs` (also a proof
+  older than the one kept, and one of the future after the clock was set back),
+  `TestADevicesLabelIsCleaned` and `TestAClientsNameIsCut`. `TestStepUp` counts
+  one proof of the password after a step-up, where it counted two.
+- **In numbers:** a session's record stays under a kilobyte whatever its age.
+- **Next:** a review by Gemini.
+
 ## 2026-12-26: what bounds the tries at a code (A56)
 
 - **Landed:** tries at a code are bounded by the code, its sends, the address

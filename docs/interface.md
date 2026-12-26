@@ -1433,8 +1433,11 @@ the OIDC section add their own.
 6. A device token verifies only for the user it was issued to. An unknown or
    expired one changes nothing and reveals nothing.
 7. `Finish` of a `StepUp` turns the session verified in place and replaces
-   its token.
-8. A device seen for the first time sends `MsgNewDevice`.
+   its token. *(A57)* A session keeps one proof a method, the newest; a proof
+   that says `Verified` is kept apart from one of that method that doesn't.
+8. A device seen for the first time sends `MsgNewDevice`. A device's label is
+   cleaned as a factor's is, and a client's name is cut at 256 bytes, without
+   control characters *(A57)*.
 9. `Within(d)` is met by a proof of any method no older than `d`. A device
    never meets it.
 
@@ -2535,3 +2538,4 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A54 | 2026-12-25 | §4.5, §5.2.4 | `HashPassword` and `SetHashedPassword`: the slow half of `SetPassword` before the app takes a lock or makes the user. An app that sets the first password in the transaction that makes the member held its lock on the staff for as long as a hash takes, and for its turn among `password.concurrency`. A password judged without the user's name or an address is refused as the app's mistake. The Directory has to find the user, so a member that a transaction makes gets the password once it commits. Additive; locked by epistemer on 2026-12-26. A53 (`With`, #69) was dropped the same day, and its number stays unused |
 | A55 | 2026-12-26 | §4.5, §5.3.8–9, §5.7.2, §6.4, §7 | What happens to an address that is no longer the user's. A code, a link or an invitation sent to it is refused, and a flow it proved goes no further, with the answers an expired one gets; no new API. `AddressChanged(ctx, id, keep)` ends the other sessions, forgets the devices and cancels what is under way, in one write. Two proofs of one method are one factor, so a code to the old address and one to the new don't verify a session. Decided by epistemer on 2026-12-26 ("Add both to auth"). A53 and A54 are taken by open pull requests |
 | A56 | 2026-12-26 | §5.8.1, §5.8.7, §5.8.9 | Tries at a code are bounded by the code, its sends, the address and the pair, and no longer by a counter of the user's. A proof that had no code to compare isn't counted. No signature changes ([ADR 0007](adr/0007-throttle-counters.md)) |
+| A57 | 2026-12-26 | §5.7.7, §5.7.8, §4.3 | A session keeps one proof a method, the newest, where a step-up only added its own: `Session.Factors` holds no two proofs of a method, unless one of them says `Verified`. A device's label is cleaned as a factor's is, and a client's name is cut. No signature changes |

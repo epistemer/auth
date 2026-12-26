@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -479,5 +481,35 @@ func TestDeviceExpiresMidFlow(t *testing.T) {
 	f, _ = k.Prove(k.ctx, f.Token, Password(goodPassword))
 	if f.Verified {
 		t.Error("an expired device verified")
+	}
+}
+
+// A57: a device's label is cleaned as a factor's is, wherever one is registered or named again.
+func TestADevicesLabelIsCleaned(t *testing.T) {
+	label, want := "Sara's\x00 laptop\n"+strings.Repeat("x", 100), "Sara's laptop"+strings.Repeat("x", 51)
+	k := newDeviceKit(t, WithPolicy(func(context.Context, User) Policy { return Policy{} }))
+	res := twoFactorSignIn(t, k, nil, RememberDevice(label))
+	labels := func() (out []string) {
+		t.Helper()
+		ds, err := k.Devices(k.ctx, "u1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range ds {
+			out = append(out, d.Label)
+		}
+		return out
+	}
+	if got := labels(); !slices.Equal(got, []string{want}) {
+		t.Errorf("registered as %q, want %q", got, want)
+	}
+	if m := k.lastMessage(t, saraMail); m.Kind != MsgNewDevice || m.Label != want {
+		t.Errorf("the notice names %q (%v), want %q", m.Label, m.Kind, want)
+	}
+	// Named again, by a sign-in from the device that proves two methods.
+	k.clock.advance(time.Minute)
+	twoFactorSignIn(t, k, []StartOption{Device(res.device)}, RememberDevice("Work\x07"))
+	if got := labels(); !slices.Equal(got, []string{"Work"}) {
+		t.Errorf("named again as %q, want Work", got)
 	}
 }

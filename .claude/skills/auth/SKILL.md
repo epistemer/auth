@@ -303,8 +303,8 @@ a, err := auth.New(db, cfg, dir, mailer,
   token expired): `a.SignOutRefresh(ctx, refresh)`, in a POST. An unknown or
   already ended token changes nothing and returns nil; a store error is
   still returned.
-- **Proving an address no user holds yet** (an applicant's phone, a new
-  address before it replaces the old): `f, err := a.ProveAddress(ctx,
+- **Proving an address no user holds yet** (the phone of someone signing
+  up, a new address before it replaces the old): `f, err := a.ProveAddress(ctx,
   auth.ChannelSMS, phone)` (`ErrBadAddress`), `Challenge(..., MethodSMSCode)`,
   `Prove(..., auth.SMSCode(c))`, `res, _ := a.Finish(ctx, f.Token)`:
   `res.Address`, `res.Channel`, no session. Keep the proof yourself. The

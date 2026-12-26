@@ -52,8 +52,8 @@
    the same PR. A change to a rule of §5 also needs the other model family's review.
 5. A new dependency needs an ADR.
 6. No secret reaches a log line, an event or an error. A test greps for it.
-7. Nothing of zp's names enters the repository: tests and examples use a toy
-   shop.
+7. The repository is public: tests and examples use a toy shop, never a
+   private app's names or details.
 
 ---
 
@@ -164,7 +164,7 @@ From Confab's I3 findings, decided by epistemer on 2026-12-02 (neozp D13).
 
 ### M10 — Confirmations, PINs, session caps, sign-out, addresses (v0.6.0)
 
-From a mobile payments app's needs, decided by epistemer on 2026-12-11
+From the needs of an app with a mobile client, decided by epistemer on 2026-12-11
 (neozp D18), each as its default. All additive ([ADR 0012](adr/0012-a34-a38.md)).
 
 | ✓ | Item | Done when |

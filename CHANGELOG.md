@@ -175,7 +175,7 @@ The root module, tagged on #46's merge. `accesspg/v0.1.0` is tagged on
 ## [v0.6.0] - 2026-12-11
 
 Amendments A34 to A38, from neozp decision D18 (epistemer, 2026-12-11): what
-a mobile payments app needs. The root module is v0.6.0 and `authschema` is
+an app with a mobile client needs. The root module is v0.6.0 and `authschema` is
 v0.4.0; `passkey`, `oidc` and `apikey` are unchanged. Everything here is
 additive: `auth.Config` is unchanged, and the new keys are read through
 interfaces of their own ([ADR 0012](docs/adr/0012-a34-a38.md)).

@@ -12,11 +12,11 @@ The decision numbers are those of [interface.md](../interface.md) §3.
 ## Context
 
 neozp needs authentication, sessions and permissions for every app built on
-it. The package it replaces holds two full copies of every flow, one for
-cookie sessions and one for bearer tokens, and the copies drifted: a fix made
-in one doesn't reach the other. [brief.md](../brief.md) §1 lists the failure
-shapes hand-written authentication code tends to have. The design has to make
-each of them impossible to write, not merely absent today.
+it. An app that serves browsers and phones is tempted to write every flow
+twice, one for cookie sessions and one for bearer tokens. Two copies of a flow
+drift apart: a fix made in one doesn't reach the other. [brief.md](../brief.md)
+§1 lists the failure shapes hand-written authentication code tends to have. The
+design has to make each of them impossible to write, not merely absent today.
 
 The package must also fit neozp: configuration through a getter interface
 (cfgx), errors with two messages (errors), translated labels (i18n), bbolt as
@@ -32,7 +32,7 @@ the store for small, read-heavy data, and `net/http` with no web framework.
   what proves identity, keyed by the app's user ID. **Chosen (D2).**
 
 **Where flows live.**
-- *In each transport.* The shape that drifted.
+- *In each transport.* The shape that drifts.
 - *In one engine, with transports that only carry the result.* A sign-in, a
   step-up, a recovery, an invitation and an enrolment are the same record
   collecting proofs. Throttling, events and protection against enumeration

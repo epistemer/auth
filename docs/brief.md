@@ -2,7 +2,7 @@
 
 > **History.** [ADR 0001](adr/0001-one-flow.md) and [interface.md](interface.md) replace this brief. Spikes and review 0001 changed several things after it was written, so where they differ, they are right. Kept as the record of what was known before the work began.
 
-> Written on 2026-11-14 in a design session with epistemer, for the Claude Code session that starts this package. Decisions marked **epistemer** were made or accepted that day. Decisions marked **(Claude)** were settled while writing this brief and can be overturned before the interface is locked. zp appears only as shapes, without file names or the detail of its weaknesses, so this file can be committed as `docs/brief.md`.
+> Written on 2026-11-14 in a design session with epistemer, for the Claude Code session that starts this package. Decisions marked **epistemer** were made or accepted that day. Decisions marked **(Claude)** were settled while writing this brief and can be overturned before the interface is locked.
 
 ## 0. How to use this brief
 
@@ -13,30 +13,30 @@ This is neozp's sixth package, after cfgx, i18n, genx, models and errors. The fo
 3. Write the design records from this brief: ADR 0001 from §§1–4, `docs/interface.md` from §§3–9 for epistemer to lock, and the roadmap from §13.
 4. Run the spikes of M0 before the interface is locked. Two of them can change decisions (§13).
 5. Ownership is epistemer's to grant when the work starts. Every working session adds an entry to `docs/status.md`.
-6. zp is private and read-only. Keep its names out of this repository.
+6. This repository is public: examples and tests use a toy shop, never a private app's names or details.
 
-## 1. What zp's auth taught
+## 1. What goes wrong in hand-written authentication
 
-zp's `auth` package holds two full copies of every flow, one for cookie sessions and one for JWT. They drifted: a fix made in one copy doesn't reach the other. That is the main lesson, and the reason for one flow engine.
+An app with two transports, cookie sessions and JWT, is tempted to write every flow twice. Two copies of a flow drift apart: a fix made in one doesn't reach the other. That is the reason for one flow engine.
 
-The table lists the failure shapes this design has to make impossible. They are the common ones in hand-written authentication code. Reading zp prompted the list, but it is not a report on zp, and this public file doesn't say which of them zp has.
+The table lists the failure shapes this design has to make impossible. They are the common ones in hand-written authentication code.
 
 | Failure shape | What the new package does about it |
 |---|---|
 | Two transports, each with its own login, reset and verification code | One flow engine. Transports only carry the result (§5, §6.6) |
-| A one-time code stored as it was sent, compared by a lookup, with no cap on guesses | Codes are stored as an HMAC, bound to one flow, and burn after a fixed number of tries (§6.3) |
-| A lifetime setting described in seconds and applied in minutes | Every lifetime is a `time.Duration` from cfgx (§8) |
-| A hashing error ignored, so some passwords stored an empty hash | Hashing has no input the user can make fail; errors are returned (§6.2) |
-| A second factor skipped when the client names a known device, where the name is chosen by the client | A registered device is a token the server issued (§6.7) |
-| A lookup of a salted hash by equality, so two flows could never succeed | One-time tokens use a keyed or plain SHA-256; salted hashes are for passwords only (§6.3) |
-| Failed attempts recorded and never read | Throttling is part of every flow (§6.8) |
+| A one-time code stored in the clear, or with no cap on guesses | Codes are stored as an HMAC, bound to one flow, and burn after a fixed number of tries (§6.3) |
+| A lifetime that is a bare number, so its unit is a guess | Every lifetime is a `time.Duration` from cfgx (§8) |
+| A hashing error that is ignored | Hashing has no input the user can make fail; errors are returned (§6.2) |
+| A second factor skipped for a device the client only claims to be | A registered device is a token the server issued (§6.7) |
+| A salted hash looked up by equality, which never matches | One-time tokens use a keyed or plain SHA-256; salted hashes are for passwords only (§6.3) |
+| Failed attempts with no limit | Throttling is part of every flow (§6.8) |
 | Different answers for an unknown account and a wrong password | One answer and the same work for both (§6.1) |
-| Permission checks defined and never called; a matcher that ignored part of the request | Routes fail closed; permissions are checked by the same middleware that loads the session (§6.10) |
-| A session ID reused across logins and stored as it travels; the user row, password hash included, serialized into the session | Tokens are rotated at every change of privilege and stored hashed; a session holds an ID, not a user (§6.6) |
+| A route whose permission check is forgotten | Routes fail closed; permissions are checked by the same middleware that loads the session (§6.10) |
+| A session ID kept across logins or stored as it travels; a session that holds more of the user than an ID | Tokens are rotated at every change of privilege and stored hashed; a session holds an ID, not a user (§6.6) |
 | An access token with no link to its session, valid after a block | The access token names its session, and the session is checked on every request (§6.6) |
 | Secrets drawn from `math/rand` | `crypto/rand` only |
 | Password strength as character-class scoring and a short word list | Length, a large list of common passwords and context words (§6.2) |
-| One struct that sends mail, renders templates, holds groups and signs tokens | The app sends messages and owns users. The package owns proofs (§3) |
+| One type that does everything around a sign-in | The app sends messages and owns users. The package owns proofs (§3) |
 
 ## 2. The idea
 
@@ -71,7 +71,7 @@ The table lists the failure shapes this design has to make impossible. They are 
 | D19 | Audit | Every decision is an `Event` given to the app's `Recorder` | (Claude) |
 | D20 | Secrets | One master secret from config. Keys for codes, token signing and encryption at rest are derived from it | (Claude) |
 | D21 | HTTP | `net/http` middleware only. No web framework | sibling convention |
-| D22 | zp | Moving zp's users over is not this package's concern | epistemer |
+| D22 | Existing apps | Moving an existing app's users over is not this package's concern | epistemer |
 
 ## 4. Packages
 
@@ -357,13 +357,13 @@ These are **(Claude)** decisions that deserve a look before the lock.
 1. **`UserID` is a string.** An app with integer IDs formats them. Default: string.
 2. **The access token is signed with HS256 under a derived key.** Only the app verifies it, so one secret is enough and there are no key files. If another service must verify tokens, the answer is Ed25519 with a key file. Default: HS256.
 3. **The JWT encoder is written in the core.** The format is fixed (one algorithm, one header), so it is about sixty lines with no negotiation to get wrong. The alternative is `golang-jwt/jwt/v5`. Default: written in the core.
-4. **A registered device makes a session verified.** That is how zp treats it. The stricter reading is that only a second factor in this session does. Default: a device verifies; `Within` covers the worst actions.
+4. **A registered device makes a session verified.** The stricter reading is that only a second factor in this session does. Default: a device verifies; `Within` covers the worst actions.
 5. **An OIDC identity can create a user at first sign-in** only through an optional hook the app implements. Default: the hook exists; without it, unlinked identities are refused.
 6. **Flow starters are five functions**, not one `Begin` with a purpose. Default: five.
 
 ## 11. Out of v0.1
 
-SAML; resource-scoped permissions; API keys for machine clients; a breach-corpus lookup; drawing QR codes; SMS or email delivery; an HTTP handler set or UI (the app writes its handlers over the flow verbs); moving zp's users over.
+SAML; resource-scoped permissions; API keys for machine clients; a breach-corpus lookup; drawing QR codes; SMS or email delivery; an HTTP handler set or UI (the app writes its handlers over the flow verbs); moving an existing app's users over.
 
 ## 12. Risks to check early
 

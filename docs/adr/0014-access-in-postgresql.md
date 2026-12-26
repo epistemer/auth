@@ -7,12 +7,11 @@
 ## Context
 
 `auth/access` keeps groups, grants and memberships in bbolt (neozp D3). Some
-apps must change power atomically with their own PostgreSQL data. A payments
-app, once two admins exist, makes a membership of the admin group wait for a
-second admin's approval: the approval, the membership and the audit line
-must commit together. bbolt can't join that transaction, so such an app kept
-its own groups in PostgreSQL and checked permissions itself, which is
-exactly the code a framework should own.
+apps must change power atomically with their own PostgreSQL data. Where a
+membership waits for a second person's approval, the approval, the
+membership and the audit line must commit together. bbolt can't join that
+transaction, so such an app would keep its own groups in PostgreSQL and check
+permissions itself, which is exactly the code a framework should own.
 
 neozp#30 offered two ways: a PostgreSQL store whose writes join the app's
 transaction, or the app's transaction as the source of truth with

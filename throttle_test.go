@@ -487,7 +487,7 @@ func TestTheFirstWaitIsTheAppsToSet(t *testing.T) {
 		}
 		for i, want := range waits {
 			n := uint32(5 + i)
-			for _, kind := range []string{counterUser, counterPair, counterUserCode, counterPairSecond} {
+			for _, kind := range []string{counterUser, counterPair, counterUserSecond, counterPairCode, counterPairSecond} {
 				if d := k.backoff(kind, n); d != want {
 					t.Errorf("first %v: %d failures of %s wait %v, want %v", first, n, kind, d, want)
 				}

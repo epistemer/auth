@@ -65,8 +65,8 @@ line.
 
 **Derived keys.** HKDF-SHA256 over the master secret, with the salt
 `github.com/epistemer/auth` and the info `auth/v1/<purpose>`, gives one
-32-byte key for each of `codes`, `sign` and `seal`. The strings are
-permanent.
+32-byte key for each of `codes`, `sign`, `seal`, `pins` (A35) and `refresh`
+(A58). The strings are permanent.
 
 - A MAC frames each part with its length, so `("ab","c")` and `("a","bc")`
   differ. `Verify` computes the MAC under both the current and the previous

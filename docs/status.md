@@ -17,6 +17,51 @@ taken for you, what's next, and what's waiting on you.
 - **Tests:** `apart_test.go`. `TestRecoverByLink`, `TestLinkLifecycle`,
   `TestInviteAccept` and `TestAcceptRecover` held that a second use returns the same
   flow, and hold now that it doesn't; `TestLinkNotNew`'s recovery makes its first proof.
+
+## 2026-12-26: two refresh records a session (A58, ADR 0015)
+
+- **Landed:** Refresh keeps two records a session, whatever its age. A refresh
+  token names its session, so a replaced one is known, and ends the session,
+  without a record. `Sweep` reads first and removes 500 records to a write
+  transaction, judging each again.
+- **Tests:** `TestRefreshKeepsTwoRecords`, `TestAnyReplacedTokenEndsTheSession` (a
+  refresh, a sign-out, after a step-up, after two changes of the secret),
+  `TestAMadeUpRefreshTokenEndsNothing`, `TestRefreshTokensFromBefore`,
+  `TestSweepWritesALittleAtATime`, `TestSweepStopped`, `TestSweepJudgesAgain` and
+  `TestAPurposeWithoutAKey`. `TestRefreshTokensEnd` counts one record after a
+  step-up, where it counted two.
+- **In numbers:** beside a sweep over 550,000 records another write waits for 24 ms
+  at most.
+- **Learned:** a planted fault showed that the new key purpose wasn't in the list of
+  those derived, so its MAC had an empty key and every test passed. The list is one
+  now, for the code and its test, and a purpose without a key panics.
+- **Next:** a review by Gemini.
+
+## 2026-12-26: one proof a method (A57)
+
+- **Landed:** a session keeps one proof a method, the newest. A proof that says
+  `Verified` is kept apart, so an old one neither lends its mark to a new one nor
+  goes for it. A device's label is cleaned as a factor's is, and a client's name
+  is cut.
+- **Tests:** `TestASessionKeepsTheNewestProof`, `TestNewestProofs` (also a proof
+  older than the one kept, and one of the future after the clock was set back),
+  `TestADevicesLabelIsCleaned` and `TestAClientsNameIsCut`. `TestStepUp` counts
+  one proof of the password after a step-up, where it counted two.
+- **In numbers:** a session's record stays under a kilobyte whatever its age.
+- **Next:** a review by Gemini.
+
+## 2026-12-26: what bounds the tries at a code (A56)
+
+- **Landed:** tries at a code are bounded by the code, its sends, the address
+  and the pair, and no longer by a counter of the user's. A proof that had no
+  code to compare isn't counted. Passwords, authenticator apps, recovery codes
+  and modules' methods keep the user's counter.
+- **Tests:** `TestCountersOfACode` (which counters, also for a login that nobody
+  has and without an address), `TestCodesOfTwoClients` (a recovery, a sign-in and
+  the proof of an address, with one long wait and with one that doubles) and
+  `TestAProofWithNoCodeToCompare`.
+- **In numbers:** at the defaults a code gives five tries and an address gets
+  `code.hourly` codes, as before.
 - **Next:** a review by Gemini.
 
 ## 2026-12-26: a user's address that changes (A55)
@@ -56,6 +101,24 @@ taken for you, what's next, and what's waiting on you.
   #69 and #71 (A53, A54) are released first. The nested modules don't change.
 - **Waiting on you:** nothing.
 
+## 2026-12-25: a password hashed before the lock (A54)
+
+- **Found by** a review of an app that sets a new member's password in the
+  transaction that makes them: it hashed while it held its lock on the staff.
+- **Landed:** `HashPassword` and `SetHashedPassword`, the two halves of
+  `SetPassword`, which is made of them now.
+- **Tests:** `hashed_test.go`: the same refusals, a change that ends the sessions
+  and sends the notice, what prints, and a password that was judged without the
+  user's name or phone, or never.
+- **How it got in:** `SetPassword` was made for seeding and admin tools, where
+  nobody waits for it.
+- **Decided by you (2026-12-26):** locked, and on its own. A53 (`With`, #69) is
+  dropped: a message for something that a transaction records goes out from a
+  job that the transaction queues, which starts the recovery itself.
+- **What it doesn't do:** the `Directory` has to find the user, so a member that a
+  transaction makes gets the password once that has committed.
+- **Next:** a review by Gemini, then a tag of the root module.
+
 ## 2026-12-25: v0.13.0 and authschema/v0.5.0
 
 - **In them:** A52 (#68), the first wait, below.
@@ -63,9 +126,9 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-25: the first wait is the app's to set (A52)
 
-- **Found by** a review of an app whose rule is "five wrong passwords, then
-  fifteen minutes". auth doubles its waits from a second, so the fifteen minutes
-  came only after ten more failures.
+- **Why:** an app may want one long wait after a few wrong passwords. auth
+  doubled its waits from a second, so the long one came only after many more
+  failures.
 - **Landed:** `throttle.first`, an optional key, 1s by default. A user's and a
   pair's waits start there. An address's still start at a second: with a carrier's
   NAT, five wrong passwords of one person would have shut out everyone else on it.
@@ -83,10 +146,9 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-23: what a password alone may change (A51)
 
-- **Found by** a review of an app with bearer sessions whose staff can let
-  customers sign in with a password alone. Such a customer could sign in and
-  then neither set a PIN nor change the password, and a confirmation signed the
-  app out.
+- **Why:** where an app with bearer sessions takes a password alone, its user
+  could sign in and then neither set a PIN nor change the password, and a
+  confirmation signed the client out.
 - **Landed:** `Policy.ChangeUnverified`, read with `AllowUnverified`: an
   unverified session may change the password or the PIN, on the same fresh proof
   as a verified one. Off by default. `KeepTokens()` holds also for a session
@@ -101,7 +163,7 @@ taken for you, what's next, and what's waiting on you.
   test: `TestACopiedRefreshTokenAfterAKeptChange`.
 - **How it got in:** `AllowUnverified` was designed for reading and for simple
   orders, with changes behind a second proof. Nothing said what an app does
-  whose customers have no second proof at all: §5.1.9 refused them for ever.
+  whose users have no second proof at all: §5.1.9 refused them for ever.
   `KeepTokens` (A41) was made for a session already verified, and no test
   finished a step-up with it on one that isn't.
 - **Second review (Gemini Neon):** nothing holds. The warning of rule 23, that
@@ -117,10 +179,10 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-23: a new factor in place of the old (A50)
 
-- **Found by** a review of an app whose people have one authenticator each: it
-  called `Finish`, then `RemoveFactor` for the old one. When the proof aged past
-  `fresh.window` between the two, the second call was refused and the old
-  authenticator went on signing in.
+- **Why:** to replace an authenticator, an app had to call `Finish`, then
+  `RemoveFactor` for the old one. When the proof aged past `fresh.window`
+  between the two, the second call was refused and the old authenticator went
+  on signing in.
 - **Landed:** `ReplaceFactors()`, a `FinishOption` of an `Enroll`: the old ones
   go in the transaction that stores the new one. `TestReplaceFactors` covers an
   authenticator app and a module's method, a refusal that replaces nothing,
@@ -176,9 +238,8 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-19: A48, accesspg for authguard
 
-- **Asked for by:** zaynpay, whose groups live in accesspg: authguard took
-  only `auth/access`'s own store, so no route or API key there could go
-  through it (zaynpay's R0 postmortem, finding 7).
+- **Why:** authguard took only `auth/access`'s own store, so no route or API
+  key of an app with its groups in accesspg could go through it.
 - **Landed** (pull request, not merged): A48, `(*Access).Pooled()`, whose
   `Can` and `Check(ctx, id, p)` read through the pool. handlers/authguard
   takes it beside `*access.Access` in its own pull request.
@@ -226,10 +287,10 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-14: A44, Forget
 
-- **Asked for by:** an app at `session.max` that signs in with
-  `Replace(sessionID)` and then calls `ForgetDevice` for the replaced
-  session's device after `Finish`. A failure on that second write left
-  the replaced device trusted.
+- **Why:** at `session.max` an app signs in with `Replace(sessionID)` and
+  then calls `ForgetDevice` for the replaced session's device after
+  `Finish`. A failure on that second write would leave the replaced device
+  trusted.
 - **Landed** (interface §4.14, §5.16.14a, amendment A44): `Forget(id DeviceID)`,
   a `FinishOption` for `SignIn`. `Finish` forgets that registered device
   of the flow's user in the same bbolt `Update` transaction unless it is
@@ -290,7 +351,7 @@ taken for you, what's next, and what's waiting on you.
   - The password was hashed before newness was known. A read-only check
     comes first, and the write lock judges it again.
   - The session's proofs are dated when the code was proved, so an
-    `Enroll` of the PIN after a long application form could need a
+    `Enroll` of the PIN after a long sign-up form could need a
     step-up the client has no screen for. `SignUp` now takes `NewPIN`
     and sets the PIN in the same write (`pin.set`, no `MsgPINChanged`);
     rule 27 says why.
@@ -301,9 +362,8 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-14: A43, CheckPIN
 
-- **Asked for by:** the same app, which signs an applicant up and enrolls
-  the PIN after it commits the application. A weak PIN found then would
-  leave an application whose PIN the applicant thought was set.
+- **Why:** an app that enrolls the PIN after it commits a sign-up would find
+  a weak PIN too late, and leave a user who thinks the PIN was set.
 - **Landed** (interface §4.14, amendment A43): `CheckPIN`, the judge
   `setPIN` uses, exported. It reads no user and changes nothing.
 - **Decided for you** (additive, under neozp D19): no new rule; §5.16.6 is
@@ -311,11 +371,9 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-14: A42, signing up from a proved address
 
-- **Asked for by:** a payments app whose applicant proves a phone with a
-  code, applies, and must be signed in to follow the application, and
-  whose member registered by another confirms the phone on first use. A
-  `ProveAddress` proof made no session, and a `SignIn` afterwards would
-  have sent a second code to the same phone.
+- **Why:** an app that proves a phone with a code while someone signs up
+  wants them signed in at the end. A `ProveAddress` proof made no session,
+  and a `SignIn` afterwards would have sent a second code to the same phone.
 - **Landed** (interface §5.16.24–30, amendment A42): `SignUp(id, c)`, a
   `FinishOption` for `ProveAddress`, and `ErrNotNew`. The `Finish` checks
   that the `Directory`'s address for the user is the proved one and that
@@ -336,11 +394,10 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-14: A41, a confirmation that keeps a client's tokens
 
-- **Asked by you:** a payments app's mobile API is locked, and its client
-  can't take new tokens in the answer to a confirmation, a PIN change or a
-  password change. Every step-up rotated a bearer session's tokens, so the
-  app would be signed out by confirming a payment. You picked changing
-  auth over changing the API.
+- **Asked by you:** a client may not be able to take new tokens in the answer
+  to a confirmation, a PIN change or a password change. Every step-up rotated
+  a bearer session's tokens, so such a client would be signed out by
+  confirming an action. You picked changing auth over changing the client.
 - **Landed** (interface §5.16.21–23, amendment A41): `KeepTokens()`, a
   `FinishOption` for `StepUp` and `Confirm`. On a bearer session that was
   verified before the flow, `Finish` adds the proofs and the confirmation
@@ -380,14 +437,14 @@ taken for you, what's next, and what's waiting on you.
 - **Not taken:** text constraints in the table, a guard on the update,
   and refusing bidi marks. The review record gives why.
 - **Released:** `approval/v0.1.0`, once this PR merges.
-- **Next:** the payments app moves onto it.
+- **Next:** an app moves onto it.
 
 ## 2026-12-11: A40, access in PostgreSQL (M11.1)
 
 - **Asked by you:** [neozp#30](https://github.com/epistemer/neozp/issues/30),
   under your rule that work not blocked on a business or API decision gets
-  done. A payments app needs a change of power to commit with its approval
-  and audit line, which bbolt can't join.
+  done. A change of power must commit with its approval and audit line,
+  which bbolt can't join.
 - **Landed** ([ADR 0014](adr/0014-access-in-postgresql.md), interface §4.16,
   §5.10.11–14): a nested module `auth/accesspg`, the same groups and rules
   over three tables in the app's database, every method on the `Querier` it
@@ -410,15 +467,14 @@ taken for you, what's next, and what's waiting on you.
   racing removals could empty root. Writes now open their own transaction.
 - **Released** (M11.2): you tagged v0.7.0 on #46's merge and
   `accesspg/v0.1.0` on #48's, where it requires v0.7.0 with no replace.
-- **Next:** the payments app moves its staff groups onto `accesspg`.
+- **Next:** an app moves its groups onto `accesspg`.
 - **Waiting on you:** nothing.
 
 
 ## 2026-12-11: A39, second approval (`auth/approval`)
 
 - **Asked by you:** build neozp#24, a second person's approval of an
-  action, which a payments app built on neozp needs; additive, so this
-  package's call under D19.
+  action; additive, so this package's call under D19.
 - **Landed** ([ADR 0013](adr/0013-second-approval.md), interface §4.15 and
   §5.17): a nested module, `auth/approval`, in the app's PostgreSQL
   transaction. `Propose`, `Approve` (never the proposer), `Reject` (the
@@ -433,7 +489,7 @@ taken for you, what's next, and what's waiting on you.
   nor copilot. A review is owed before the module is tagged.
 - **Decided for you:** that it lives in auth, not in a package of its own
   (ADR 0013 gives both).
-- **Next:** tag `approval/v0.1.0` once reviewed; the payments app moves onto it.
+- **Next:** tag `approval/v0.1.0` once reviewed; an app moves onto it.
 
 ## 2026-12-11: A34-A38, confirmations, PINs, session caps, sign-out, addresses (v0.6.0)
 
@@ -462,22 +518,20 @@ taken for you, what's next, and what's waiting on you.
   `User`) and `MsgPINChanged`; that is a board item.
 - **Waiting on you:** nothing.
 
-## 2026-12-11: what a mobile payments app needs from auth (analysis only)
+## 2026-12-11: what an app with a mobile client needs from auth (analysis only)
 
-- **Asked by you:** read a private business app that wrote its own sign-in,
-  sessions, codes, PIN and throttle in PostgreSQL, and say whether that
-  belongs to the framework. Nothing in this repository changed but this
-  entry.
+- **Asked by you:** say what an app with a mobile client still has to write
+  itself, and whether that belongs to the framework. Nothing in this
+  repository changed but this entry.
 - **Found:** most of it is already here (phone login, SMS codes, rotating
   refresh tokens, remembered devices, throttle with a wait, recovery,
   staff with `Policy{}`, step-up and `Within`, sessions and devices listed
-  and ended, events). The app's own spec says identity is a port that never
-  joins its transaction.
+  and ended, events).
 - **Gaps, each an API decision for you:** a confirmation bound to one
-  operation and amount and spent once; a PIN (likely a module through
+  operation and spent once; a PIN (likely a module through
   `WithMethods`); a cap on devices signed in at once; signing a bearer
   client out with its refresh token alone; proving a phone or email before
-  a user exists (an applicant) or before it replaces the old one.
+  a user exists or before it replaces the old one.
 - **Next:** nothing here until you rule on the gaps.
 
 ## 2026-12-02: A31-A33, resource scope, the passkey script and API keys (v0.5.0)
@@ -1375,8 +1429,6 @@ taken for you, what's next, and what's waiting on you.
     `Finish` doesn't; `Revoke` and `ForgetDevice` take the user.
   - One addition to the ownership terms: loosening a security rule comes
     back to you, however small.
-  - The brief's section on zp was reworded for a public repository: it lists
-    failure shapes without saying which zp has.
 - **Next:** M1 (the store, passwords, the flow engine, throttling, sessions
   and the cookie carrier), once the interface is locked.
 - **Waiting on you:** the lock of [interface.md](interface.md) (M0.4). The

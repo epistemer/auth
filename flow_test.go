@@ -15,6 +15,7 @@ import (
 	"github.com/epistemer/errors"
 	bolt "go.etcd.io/bbolt"
 	"golang.org/x/text/unicode/norm"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/epistemer/auth/internal/password"
 	"github.com/epistemer/auth/internal/secrets"
@@ -501,7 +502,7 @@ func TestStepUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.cookie == saraToken || len(res.Session.Factors) != 2 {
+	if res.cookie == saraToken || len(res.Session.Factors) != 1 { // the newest proof of the password (A57)
 		t.Fatalf("result %+v", res.Session)
 	}
 	var rec storepb.Session
@@ -911,3 +912,58 @@ func TestDirectoryAnswersForTheID(t *testing.T) {
 }
 
 func (k *kit) dir2(d Directory) { k.Auth.dir = d }
+
+// A57: a session keeps one proof a method, the newest, however many step-ups it had.
+func TestASessionKeepsTheNewestProof(t *testing.T) {
+	k := newExtKit(t, nil)
+	s := twoFactorSignIn(t, k, nil).Session
+	for range 5 {
+		k.clock.advance(time.Minute)
+		s = k.confirmed(t, s, "pay")
+	}
+	rec := k.sessionRecord(t, s.ID)
+	var got []string
+	for _, f := range rec.Factors {
+		got = append(got, f.Method)
+	}
+	if want := []string{MethodEmailCode, MethodPassword}; !slices.Equal(got, want) || !s.Verified {
+		t.Errorf("proofs of %v, want %v; verified %v", got, want, s.Verified)
+	}
+	if at := rec.Factors[len(rec.Factors)-1].At; at != k.clock.now().UnixNano() {
+		t.Errorf("the password's proof is from %v, want %v", time.Unix(0, at), k.clock.now())
+	}
+}
+
+func TestNewestProofs(t *testing.T) {
+	now := time.Unix(1000, 0)
+	at := func(method string, sec int64, verified bool) *storepb.Factor {
+		return &storepb.Factor{Method: method, At: time.Unix(sec, 0).UnixNano(), Verified: verified}
+	}
+	for name, c := range map[string]struct{ had, made, want []*storepb.Factor }{
+		"a newer one": {
+			[]*storepb.Factor{at("a", 10, false), at("b", 20, false)}, []*storepb.Factor{at("a", 30, false)},
+			[]*storepb.Factor{at("b", 20, false), at("a", 30, false)}},
+		"many old ones": {
+			[]*storepb.Factor{at("a", 10, false), at("a", 20, false), at("a", 30, false)}, []*storepb.Factor{at("b", 40, false)},
+			[]*storepb.Factor{at("a", 30, false), at("b", 40, false)}},
+		// Another step-up of the session finished first with a later proof.
+		"an older one": {
+			[]*storepb.Factor{at("a", 50, false)}, []*storepb.Factor{at("a", 30, false)},
+			[]*storepb.Factor{at("a", 50, false)}},
+		// The clock was set back since: a proof of the future gives way.
+		"one of the future": {
+			[]*storepb.Factor{at("a", 2000, false)}, []*storepb.Factor{at("a", 1000, false)},
+			[]*storepb.Factor{at("a", 1000, false)}},
+		// An old proof of two factors doesn't lend its mark to a new one of one, nor goes for it.
+		"one that verifies": {
+			[]*storepb.Factor{at("a", 10, true)}, []*storepb.Factor{at("a", 30, false)},
+			[]*storepb.Factor{at("a", 10, true), at("a", 30, false)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := newestProofs(c.had, c.made, now)
+			if !slices.EqualFunc(got, c.want, func(a, b *storepb.Factor) bool { return proto.Equal(a, b) }) {
+				t.Errorf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}

@@ -237,8 +237,12 @@ type Session struct {
 	// the SHA-256 of its purpose and when it was made.
 	ConfirmPurpose []byte `protobuf:"bytes,16,opt,name=confirm_purpose,json=confirmPurpose,proto3" json:"confirm_purpose,omitempty"`
 	ConfirmAt      int64  `protobuf:"varint,17,opt,name=confirm_at,json=confirmAt,proto3" json:"confirm_at,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// A58: the SHA-256 of the part that every refresh token of the session
+	// shares, one for each secret that made some. A token that holds one and
+	// has no record was replaced.
+	RefreshFamilies [][]byte `protobuf:"bytes,18,rep,name=refresh_families,json=refreshFamilies,proto3" json:"refresh_families,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -390,6 +394,13 @@ func (x *Session) GetConfirmAt() int64 {
 	return 0
 }
 
+func (x *Session) GetRefreshFamilies() [][]byte {
+	if x != nil {
+		return x.RefreshFamilies
+	}
+	return nil
+}
+
 // Refresh is the value of refresh/<sha256(token)>.
 type Refresh struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
@@ -403,7 +414,10 @@ type Refresh struct {
 	Successor []byte `protobuf:"bytes,4,opt,name=successor,proto3" json:"successor,omitempty"`
 	// The token this one replaced, by its hash: rotating this one wipes that
 	// one's successor, so an old token and the store can't walk the chain.
-	Predecessor   []byte `protobuf:"bytes,5,opt,name=predecessor,proto3" json:"predecessor,omitempty"`
+	Predecessor []byte `protobuf:"bytes,5,opt,name=predecessor,proto3" json:"predecessor,omitempty"`
+	// A58: the token names its session, so it is known as a replaced one
+	// without this record, which goes when its successor is replaced.
+	Named         bool `protobuf:"varint,6,opt,name=named,proto3" json:"named,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -471,6 +485,13 @@ func (x *Refresh) GetPredecessor() []byte {
 		return x.Predecessor
 	}
 	return nil
+}
+
+func (x *Refresh) GetNamed() bool {
+	if x != nil {
+		return x.Named
+	}
+	return false
 }
 
 // CodeState is a one-time code a flow sent.
@@ -1495,7 +1516,7 @@ const file_auth_records_proto_rawDesc = "" +
 	"\x06Client\x12\x12\n" +
 	"\x04addr\x18\x01 \x01(\fR\x04addr\x12\x1d\n" +
 	"\n" +
-	"user_agent\x18\x02 \x01(\tR\tuserAgent\"\x9a\x04\n" +
+	"user_agent\x18\x02 \x01(\tR\tuserAgent\"\xc5\x04\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x1d\n" +
@@ -1520,14 +1541,16 @@ const file_auth_records_proto_rawDesc = "" +
 	"\x05ended\x18\x0f \x01(\x03R\x05ended\x12'\n" +
 	"\x0fconfirm_purpose\x18\x10 \x01(\fR\x0econfirmPurpose\x12\x1d\n" +
 	"\n" +
-	"confirm_at\x18\x11 \x01(\x03R\tconfirmAt\"\x9c\x01\n" +
+	"confirm_at\x18\x11 \x01(\x03R\tconfirmAt\x12)\n" +
+	"\x10refresh_families\x18\x12 \x03(\fR\x0frefreshFamilies\"\xb2\x01\n" +
 	"\aRefresh\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
 	"\x06issued\x18\x02 \x01(\x03R\x06issued\x12\x1a\n" +
 	"\breplaced\x18\x03 \x01(\x03R\breplaced\x12\x1c\n" +
 	"\tsuccessor\x18\x04 \x01(\fR\tsuccessor\x12 \n" +
-	"\vpredecessor\x18\x05 \x01(\fR\vpredecessor\"\xa9\x01\n" +
+	"\vpredecessor\x18\x05 \x01(\fR\vpredecessor\x12\x14\n" +
+	"\x05named\x18\x06 \x01(\bR\x05named\"\xa9\x01\n" +
 	"\tCodeState\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x10\n" +
 	"\x03mac\x18\x02 \x01(\fR\x03mac\x12\x18\n" +

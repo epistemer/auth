@@ -2,16 +2,14 @@
 
 - Status: accepted 2026-12-11 (amendment A39, additive: this package's call
   under neozp D19, which epistemer can overturn)
-- Source: [neozp#24](https://github.com/epistemer/neozp/issues/24), from a
-  payments app built on neozp that wrote its own proposals table
+- Source: [neozp#24](https://github.com/epistemer/neozp/issues/24)
 
 ## Context
 
-Some changes must wait for a second person: changing who holds power,
-publishing a policy, adjusting a balance, changing a global setting once an
-organisation has two administrators. One person proposes, a different
-person approves or rejects, and only then does the change happen. No neozp
-package offered this, so each app wrote a proposals table and the "not the
+Some changes must wait for a second person: changing who holds power, say,
+or changing a global setting. One person proposes, a different person
+approves or rejects, and only then does the change happen. No neozp package
+offered this, so each app would write a proposals table and the "not the
 same person" check itself.
 
 The approval, the change it lets through and its line in the app's audit

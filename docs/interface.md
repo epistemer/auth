@@ -485,6 +485,8 @@ someone else's session.
 ```go
 func (a *Auth) CheckPassword(ctx context.Context, pw string, hints ...string) error
 func (a *Auth) SetPassword(ctx context.Context, id UserID, pw string) error // seeding and admin tools
+func (a *Auth) HashPassword(ctx context.Context, pw string, hints ...string) (HashedPassword, error) // A54
+func (a *Auth) SetHashedPassword(ctx context.Context, id UserID, h HashedPassword) error             // A54
 func (a *Auth) Invite(ctx context.Context, id UserID) (token string, err error)
 func (a *Auth) Factors(ctx context.Context, id UserID) ([]FactorInfo, error)
 func (a *Auth) RemoveFactor(ctx context.Context, s *Session, factorID string) error
@@ -498,6 +500,9 @@ func (a *Auth) Rekey(ctx context.Context) error                   // re-encrypts
 ```
 
 `FactorInfo` has an ID, the method, a label and two times (added, used).
+
+`HashedPassword` (A54) is a judged password and its hash, in memory alone. It
+prints as its name only.
 
 Added by A25:
 
@@ -918,7 +923,7 @@ over a temporary file and a clock a test moves.
 
 ### 4.14 Confirmations, PINs, session caps, sign-out and addresses (A34–A38)
 
-neozp D18 (epistemer, 2026-12-11), from a payments app with a mobile client.
+neozp D18 (epistemer, 2026-12-11), for apps with a mobile client.
 Everything here is additive ([ADR 0012](adr/0012-a34-a38.md)).
 
 ```go
@@ -1207,6 +1212,10 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    hints; a password that is one trivial pattern as a whole; and zxcvbn's
    estimate of its guesses, over the embedded lists and the hints, whose
    score must reach `password.min_score` (A3, ADR 0006).
+   *(A54)* `HashPassword` calls it with the hints that the app gives, and
+   `SetHashedPassword` refuses a password that wasn't judged against the name
+   and every address that the Directory gives for the user, compared without
+   case, width or a phone number's punctuation.
 5. There are no rules about character classes, and no expiry by age.
 
 ### 5.3 Codes and links
@@ -1366,7 +1375,7 @@ the OIDC section add their own.
 ### 5.6 Sessions and tokens
 
 1. Session, refresh, device, flow and link tokens are 256 random bits. Only
-   their SHA-256 is stored.
+   their SHA-256 is stored. A refresh token names its session as well *(A58)*.
 2. A session ends at its idle lifetime (`session.idle`, or
    `session.remembered_idle` with `Remember`) or at `session.lifetime`,
    whichever comes first. `Seen` is written at most once a minute.
@@ -1396,6 +1405,9 @@ the OIDC section add their own.
    for `refresh.grace` after a replacement, the replaced token returns the
    same successor. The successor is kept that long encrypted under a key
    derived from the replaced token, so the store alone can't produce it.
+   *(A58)* Refresh keeps two records a session, whatever its age, and knows a
+   replaced token however old it is
+   ([ADR 0015](adr/0015-refresh-tokens-name-their-session.md)).
 9. Claims are JSON values. Auth doesn't interpret them. They are a display
    cache: a decision about money reads the ledger.
 10. `Finish`, `Refresh` and `Reissue` refuse a disabled user. The app ends a
@@ -1429,8 +1441,11 @@ the OIDC section add their own.
 6. A device token verifies only for the user it was issued to. An unknown or
    expired one changes nothing and reveals nothing.
 7. `Finish` of a `StepUp` turns the session verified in place and replaces
-   its token.
-8. A device seen for the first time sends `MsgNewDevice`.
+   its token. *(A57)* A session keeps one proof a method, the newest; a proof
+   that says `Verified` is kept apart from one of that method that doesn't.
+8. A device seen for the first time sends `MsgNewDevice`. A device's label is
+   cleaned as a factor's is, and a client's name is cut at 256 bytes, without
+   control characters *(A57)*.
 9. `Within(d)` is met by a proof of any method no older than `d`. A device
    never meets it.
 
@@ -1440,6 +1455,10 @@ the OIDC section add their own.
    resolves, the key is the user's ID; otherwise it is the login normalized
    (NFKC, lower case, no surrounding space), so spelling a login differently
    buys no extra tries, and an unknown login is counted like a known one.
+   *(A56)* A try at a code sent to an address is bounded by the code
+   (`code.tries`), its sends (`code.hourly`), the client address and the pair,
+   and no longer by a counter of the user's. A proof that had no code to
+   compare isn't counted.
 2. After `throttle.free` failures, each further failure doubles a wait that
    starts at `throttle.first`, one second by default, and stops at
    `throttle.ceiling`, also when `throttle.first` is longer. Where the two are
@@ -1464,11 +1483,12 @@ the OIDC section add their own.
 7. There is no permanent lockout. What remains: a user with no registered
    device can be slowed, up to the ceiling, by someone who keeps failing
    against their login from many addresses. That is the price of bounding
-   distributed guessing, and the README says so.
+   distributed guessing of a password or a second factor, and the README says
+   so.
 8. Counters are written with `Batch` ([ADR 0002](adr/0002-throttle-writes.md)).
 9. The client address is `WithClientAddr`'s answer, or the connection's peer
    address without it. A request with no address is throttled per user
-   only.
+   only, and a code sent to an address by its own tries and sends (A56).
 
 ### 5.9 CSRF
 
@@ -1904,8 +1924,8 @@ proves anything.
     so failures here never run up a user's counters.
 20. `Finish` spends the flow and returns the address and its channel in
     `Result`. It makes no session and changes nothing for any user. The
-    proof is the app's to keep, for an applicant or for a user's new
-    address. It says only that whoever holds the flow read a code sent
+    proof is the app's to keep, for someone signing up or for a user's
+    new address. It says only that whoever holds the flow read a code sent
     to that address, at that moment.
 
 **Keeping a client's tokens (A41).**
@@ -2514,17 +2534,24 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A38 | 2026-12-11 | §4.14, §5.16.17–20 | neozp D18: `ProveAddress` proves control of an address that no user need hold: `PurposeAddress`, `MsgAddressCode`, `Result.Address`, `Result.Channel` and `ErrBadAddress`. Its sends are also capped per client address. The four new settings are optional getters, so `auth.Config` is unchanged |
 | A39 | 2026-12-11 | §4.15, §5.17 | neozp#24: a nested module `auth/approval`, a second person's approval of an action, in the app's PostgreSQL transaction: `Propose`, `Approve` (never by the proposer), `Reject` (the proposer's own is a withdrawal), `Waiting`, `Open`, a `Recorder` for the app's audit trail, and `Schema` for the app's migration ([ADR 0013](adr/0013-second-approval.md)). Additive, so this package's call under neozp D19 |
 | A40 | 2026-12-11 | §4.7, §4.16, §5.10.11–14, §8 | A nested module `auth/accesspg`: `auth/access` with its groups, grants and memberships in the app's PostgreSQL, every method on the `Querier` it is given, so a change of power commits with the app's data ([ADR 0014](adr/0014-access-in-postgresql.md), neozp#30). The core gains `(*Perm).Level()` and `access.Lookup(key)`, which a second store needs. Additive, under neozp D19 |
-| A42 | 2026-12-14 | §4.14, §5.16.24–30 | `SignUp(id, c)`, a `FinishOption` for a `ProveAddress` flow: a user the app's `Directory` knows, new to auth, whose own address the flow proved, gets a first password and a verified session in one `Finish`. Adds `ErrNotNew`. For a mobile app whose applicant proves a phone, applies and is signed in to follow the application, and a member registered by another who confirms the phone on first use. Rule 30 is the trade-off. After the PR's review: rule 25 checks the address before the disabled flag; rule 26 uses `Link`'s test of a user new to auth (expired sessions, invitations and `Recover` or `Accept` flows count) and reads it before hashing; rule 24 refuses a carrier other than a cookie or a bearer and takes `NewPIN`, which sets the PIN in the same write (rule 27 says why). Additive, under neozp D19 |
-| A43 | 2026-12-14 | §4.14 | `CheckPIN(pin)` judges a new PIN as `NewPIN`'s `Finish` does, so an app can refuse a weak PIN before it commits what the PIN goes with (an application that signs its applicant up, then enrolls the PIN). It reads no user and changes nothing. Additive, under neozp D19 |
-| A41 | 2026-12-14 | §4.14, §5.16.21–23 | `KeepTokens()`, a `FinishOption`: a step-up or confirmation of a bearer session verified before it keeps its tokens, so a mobile client with a fixed API isn't signed out by confirming a payment. Its tokens gain the step-up's freshness (rule 23, the trade-off). Additive, under neozp D19 |
+| A42 | 2026-12-14 | §4.14, §5.16.24–30 | `SignUp(id, c)`, a `FinishOption` for a `ProveAddress` flow: a user the app's `Directory` knows, new to auth, whose own address the flow proved, gets a first password and a verified session in one `Finish`. Adds `ErrNotNew`. For an app that signs a new user in on the code that proved their address. Rule 30 is the trade-off. After the PR's review: rule 25 checks the address before the disabled flag; rule 26 uses `Link`'s test of a user new to auth (expired sessions, invitations and `Recover` or `Accept` flows count) and reads it before hashing; rule 24 refuses a carrier other than a cookie or a bearer and takes `NewPIN`, which sets the PIN in the same write (rule 27 says why). Additive, under neozp D19 |
+| A43 | 2026-12-14 | §4.14 | `CheckPIN(pin)` judges a new PIN as `NewPIN`'s `Finish` does, so an app can refuse a weak PIN before it commits what the PIN goes with. It reads no user and changes nothing. Additive, under neozp D19 |
+| A41 | 2026-12-14 | §4.14, §5.16.21–23 | `KeepTokens()`, a `FinishOption`: a step-up or confirmation of a bearer session verified before it keeps its tokens, so a client that can't take new tokens mid-call isn't signed out by confirming an action. Its tokens gain the step-up's freshness (rule 23, the trade-off). Additive, under neozp D19 |
 | A44 | 2026-12-14 | §4.14, §5.16.14a | `Forget(id)`, a `FinishOption` for `SignIn`: forgets the user's registered device `id` in the same `Finish` transaction, unless the new session uses it, and records `device.removed` with reason `forgotten`. Does not depend on `Replace` or on any session being live, so an app making room passes the `Device` of the session it replaces and still forgets it if that session was revoked or expired before `Finish`, and avoids leaving the device trusted if a `ForgetDevice` after `Finish` fails. Additive, under neozp D19 |
 | A45 | 2026-12-16 | §4.14 | `DeclareAct(name)`, `Act`, `Acts`, `ConfirmAct` and `SpendAct`: a confirmation's act is a value declared once in code, with the instance in `detail`, so its name is never retyped where it is confirmed or spent. `Confirm` and `Spend` with a purpose string are deprecated, not removed: the stored purpose is the same string, so pending confirmations carry over. Decided by epistemer on 2026-12-16 (no strings where a declaration can stand) |
 | A46 | 2026-12-16 | §4.13 | `apikey`: `CreateFor` takes declared permissions; `Key.Grants(p)` and `Key.Perms()` read scopes back as the declared handles. `Create` and `Allows` with keys are deprecated. A stored key's scopes stay keys, since a key can outlive the code that declared a scope; `Perms` leaves out a scope no longer declared. Decided by epistemer on 2026-12-16 |
 | A47 | 2026-12-16 | §4.7 | `access.Search(ctx, tr, q)`: find declared permissions by key or text in the request's locale, as handlers' `Table.Search` finds routes, for an admin picking what to grant. Decided by epistemer on 2026-12-16 |
-| A48 | 2026-12-19 | §4.16 | `accesspg`: `(*Access).Pooled()` returns a `Pooled` with `Can` and `Check(ctx, id, p)` reading through the pool, the two methods `handlers/authguard` asks of a permission store, so an app that keeps its groups in PostgreSQL can guard routes and API keys with authguard. Asked for by zaynpay, whose groups are in accesspg (its R0 postmortem, finding 7). Additive, under neozp D19 |
-| A49 | 2026-12-22 | §4.16, §5.10.4, §5.10.15 | `accesspg`: `WithLastMember(check)`, an `Option` of `New`, and its type `LastMember`. An app that keeps somebody in charge by its own rule (at least one active person who can manage the staff, in any group) checks it in the same transaction; with the option, that check, told which groups the member leaves, decides whether root's last member may leave root or be removed, in place of the built-in refusal, so an app can move everybody out of root once its own rule holds. Without it nothing changes. Changes invariant 4 for apps that pass the option, so decided by epistemer (2026-12-22, option 1 of auth#58). Asked for by an app whose first owner couldn't leave root after others managed the staff. Additive |
+| A48 | 2026-12-19 | §4.16 | `accesspg`: `(*Access).Pooled()` returns a `Pooled` with `Can` and `Check(ctx, id, p)` reading through the pool, the two methods `handlers/authguard` asks of a permission store, so an app that keeps its groups in PostgreSQL can guard routes and API keys with authguard. Additive, under neozp D19 |
+| A49 | 2026-12-22 | §4.16, §5.10.4, §5.10.15 | `accesspg`: `WithLastMember(check)`, an `Option` of `New`, and its type `LastMember`. An app that keeps somebody in charge by its own rule (at least one active person who can manage the staff, in any group) checks it in the same transaction; with the option, that check, told which groups the member leaves, decides whether root's last member may leave root or be removed, in place of the built-in refusal, so an app can move everybody out of root once its own rule holds. Without it nothing changes. Changes invariant 4 for apps that pass the option, so decided by epistemer (2026-12-22, option 1 of auth#58). Additive |
 | A50 | 2026-12-23 | §4.3, §5.1.9 | `ReplaceFactors()`, a `FinishOption` for an `Enroll` of a second factor: the user's other factors of the method are removed in the transaction that stores the new one. An app with one authenticator a person had to call `RemoveFactor` after `Finish`; when that was refused (the proof aged past `fresh.window` between the two, or the session ended) or the program stopped, the old authenticator went on signing in. Additive, under neozp D19 |
 | A51 | 2026-12-23 | §4.1, §4.14, §5.1.9, §5.16.21–22 | `Policy.ChangeUnverified`, read with `AllowUnverified`: where an app takes a password alone, a session that isn't verified may change the password or the PIN under §5.1.9's other rules; factors and identities still need a verified one. `KeepTokens()` holds also for a bearer session that the step-up leaves unverified, since its level doesn't rise. Without both, such an app's user can sign in and then neither set a PIN, change the password nor confirm anything |
 | A52 | 2026-12-25 | §4.14, §5.8.2 | `throttle.first`, an optional key: the first wait after `throttle.free` failures of a user or a pair, where it was fixed at a second. An app whose rule is one wait after five failures (`throttle.first` equal to `throttle.ceiling`) could only have it doubling from a second. The address's counter keeps the second: it counts whoever shares the address. Default unchanged. Additive, under neozp D19 |
+| A54 | 2026-12-25 | §4.5, §5.2.4 | `HashPassword` and `SetHashedPassword`: the slow half of `SetPassword` before the app takes a lock or makes the user. An app that sets the first password in the transaction that makes the member held its lock on the staff for as long as a hash takes, and for its turn among `password.concurrency`. A password judged without the user's name or an address is refused as the app's mistake. The Directory has to find the user, so a member that a transaction makes gets the password once it commits. Additive; locked by epistemer on 2026-12-26. A53 (`With`, #69) was dropped the same day, and its number stays unused |
+
 | A55 | 2026-12-26 | §4.5, §5.3.8–9, §5.7.2, §6.4, §7 | What happens to an address that is no longer the user's. A code, a link or an invitation sent to it is refused, and a flow it proved goes no further, with the answers an expired one gets; no new API. `AddressChanged(ctx, id, keep)` ends the other sessions, forgets the devices and cancels what is under way, in one write. Two proofs of one method are one factor, so a code to the old address and one to the new don't verify a session. Decided by epistemer on 2026-12-26 ("Add both to auth"). A53 and A54 are taken by open pull requests |
+
+| A56 | 2026-12-26 | §5.8.1, §5.8.7, §5.8.9 | Tries at a code are bounded by the code, its sends, the address and the pair, and no longer by a counter of the user's. A proof that had no code to compare isn't counted. No signature changes ([ADR 0007](adr/0007-throttle-counters.md)) |
+| A57 | 2026-12-26 | §5.7.7, §5.7.8, §4.3 | A session keeps one proof a method, the newest, where a step-up only added its own: `Session.Factors` holds no two proofs of a method, unless one of them says `Verified`. A device's label is cleaned as a factor's is, and a client's name is cut. No signature changes |
+| A58 | 2026-12-26 | §5.6.1, §5.6.8, §8 | Refresh keeps two records a session, whatever its age. A refresh token names its session, so a replaced one is known without a record. It stays opaque and is 110 characters long, where it was 43. `Sweep` reads first and removes a few hundred records at a time; stopped half way, it leaves the rest to the next. No signature changes ([ADR 0015](adr/0015-refresh-tokens-name-their-session.md)) |
+
 | A59 | 2026-12-26 | §5.1.7–9, §5.3.6, §5.5.8, §5.6.10, §5.14.7, §5.16.26 | Each use of a recovery link or an invitation has a flow of its own, so a second factor is proved by whoever finishes; `Follow` and `Accept` returned the same flow when called again. A recovery counts as under way for a new user only once its first proof is made. `Finish` refuses a proof by a recovery code or a PIN that was replaced since (`ErrNotReady`), as it does a module's; an authenticator app's proof names its own app. `RevokeUser` also ends sign-ins that are under way. No signature changes |

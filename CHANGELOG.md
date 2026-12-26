@@ -6,9 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendments A55 and A59, in the root module.
+Amendments A54, A55, A56, A57, A58 and A59, in the root module.
 
 ### Added
+
+- `HashPassword`, `SetHashedPassword` and `HashedPassword` (A54): the slow half
+  of `SetPassword`, done before the app takes a lock or makes the user.
 - `(*Auth).AddressChanged(ctx, id, keep)` (A55): for an app to call when a user's
   email or phone changes. In one transaction it ends the user's sessions but
   `keep`, forgets the devices and cancels every flow, link and invitation under
@@ -16,6 +19,7 @@ Amendments A55 and A59, in the root module.
   reason `address_changed`.
 
 ### Changed
+
 - Each use of a recovery link or an invitation has a flow of its own, so a second
   factor is proved by whoever finishes (A59). An app that called `Follow` or
   `Accept` again to get its flow back keeps the flow's token instead.
@@ -24,8 +28,23 @@ Amendments A55 and A59, in the root module.
 - `Finish` refuses a proof by a recovery code or a PIN that was replaced since
   (A59), with `ErrNotReady`.
 - `RevokeUser` also ends sign-ins that are under way (A59).
+- Tries at a code are bounded by the code, its sends, the address and the pair,
+  and no longer by a counter of the user's (A56).
+- A proof that had no code to compare isn't counted (A56).
+- A session keeps one proof a method, the newest, so `Session.Factors` holds no
+  two of a method, unless one of them says `Verified` (A57). A session made
+  earlier keeps what it has until its next step-up.
+- A device's label is cleaned as a factor's is: 64 characters, no control
+  characters. A client's name (`Client.UserAgent`) is cut at 256 bytes, and
+  control characters and bytes that are no text are dropped (A57).
+- Refresh keeps two records a session, whatever its age (A58). A refresh token is
+  110 characters long, where it was 43: an app that keeps it in a column or checks
+  its length needs room for it. Tokens from before go on working.
+- `Sweep` removes a few hundred records to a write transaction. Stopped half way,
+  it leaves the rest to the next (A58).
 
 ### Security
+
 - A code, a recovery link or an invitation is refused once the address it was
   sent to is no longer the user's (A55), as an expired one is, and a flow already
   past it can't set a password or make a session. Nothing to change in an app.
@@ -181,7 +200,7 @@ The root module, tagged on #46's merge. `accesspg/v0.1.0` is tagged on
 ## [v0.6.0] - 2026-12-11
 
 Amendments A34 to A38, from neozp decision D18 (epistemer, 2026-12-11): what
-a mobile payments app needs. The root module is v0.6.0 and `authschema` is
+an app with a mobile client needs. The root module is v0.6.0 and `authschema` is
 v0.4.0; `passkey`, `oidc` and `apikey` are unchanged. Everything here is
 additive: `auth.Config` is unchanged, and the new keys are read through
 interfaces of their own ([ADR 0012](docs/adr/0012-a34-a38.md)).

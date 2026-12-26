@@ -58,6 +58,15 @@ a, err := auth.New(db, cfg, dir, mailer,
 )
 ```
 
+**Under a lock of the app's** (unreleased, A54): `h, err :=
+a.HashPassword(ctx, pw, name, email, phone)` judges and hashes a new password
+before the lock is taken or the user is there, and `SetHashedPassword(ctx, id,
+h)` stores it. Give it the name and every address as the `Directory` will: one
+that is missing is an error of the app's, and nothing is set. It finds the user
+with the `Directory`, so for a user that a transaction makes, call it once that
+has committed. auth's store is no part of the app's transaction: a password set
+in one that then fails stays.
+
 - `secret` is at least 32 bytes; rotate with `secret_previous`, then
   `Rekey`. `cookie.insecure` is for development only.
 - Without `WithPolicy` every user gets `Policy{TrustDevices: true}`: no
@@ -295,8 +304,8 @@ a, err := auth.New(db, cfg, dir, mailer,
   token expired): `a.SignOutRefresh(ctx, refresh)`, in a POST. An unknown or
   already ended token changes nothing and returns nil; a store error is
   still returned.
-- **Proving an address no user holds yet** (an applicant's phone, a new
-  address before it replaces the old): `f, err := a.ProveAddress(ctx,
+- **Proving an address no user holds yet** (the phone of someone signing
+  up, a new address before it replaces the old): `f, err := a.ProveAddress(ctx,
   auth.ChannelSMS, phone)` (`ErrBadAddress`), `Challenge(..., MethodSMSCode)`,
   `Prove(..., auth.SMSCode(c))`, `res, _ := a.Finish(ctx, f.Token)`:
   `res.Address`, `res.Channel`, no session. Keep the proof yourself. The
@@ -558,6 +567,19 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   failures, 1s by default, doubling up to `throttle.ceiling`. Set both the same for
   one wait. An address's waits always start at a second. A config without
   `AuthThrottleFirst` gets the default.
+
+## Changed since v0.13.0
+
+- **Tries at a code** (A56) are bounded by the code (`code.tries`), its sends
+  (`code.hourly`), the client address and the pair, and no longer by a counter of
+  the user's. A proof that had no code to compare isn't counted. Nothing changes in
+  an app's code.
+- **`Session.Factors`** (A57) holds one proof a method, the newest; one that says
+  `Verified` is kept apart. A device's label is cleaned as a factor's is (64
+  characters), and `Client.UserAgent` is cut at 256 bytes.
+- **A refresh token** (A58) is 110 characters long, where it was 43. Keep it as
+  opaque text of any length. `Sweep` may stop half way when `ctx` ends; the next one
+  does the rest.
 
 ## Out of v0.6
 

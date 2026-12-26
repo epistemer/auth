@@ -8,7 +8,10 @@ import (
 	"net/netip"
 	"reflect"
 	"regexp"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/epistemer/cfgx"
 	"github.com/epistemer/errors"
@@ -119,7 +122,7 @@ type Event struct {
 // Client is who made a request.
 type Client struct {
 	Addr      netip.Addr
-	UserAgent string
+	UserAgent string // cut at 256 bytes, without control characters (A57)
 }
 
 // Policy is what a user's sessions need.
@@ -236,7 +239,28 @@ type clientKey struct{}
 
 // WithClient sets the client for code that isn't serving a request.
 func WithClient(ctx context.Context, c Client) context.Context {
+	c.UserAgent = cleanAgent(c.UserAgent)
 	return context.WithValue(ctx, clientKey{}, c)
+}
+
+// maxAgent is the longest client's name kept, in bytes.
+const maxAgent = 256
+
+// cleanAgent drops control characters and bytes that are no text from a
+// client's name, and cuts it at maxAgent bytes on a whole character (A57). A
+// session's record holds it, which is read with every request.
+func cleanAgent(s string) string {
+	var out strings.Builder
+	for _, r := range s {
+		if unicode.IsControl(r) || r == utf8.RuneError {
+			continue
+		}
+		if out.Len()+utf8.RuneLen(r) > maxAgent {
+			break
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
 }
 
 func clientFrom(ctx context.Context) Client {

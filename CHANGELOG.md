@@ -6,12 +6,33 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendment A56, in the root module.
+Amendments A54, A55 and A56, in the root module.
+
+### Added
+
+- `HashPassword`, `SetHashedPassword` and `HashedPassword` (A54): the slow half
+  of `SetPassword`, done before the app takes a lock or makes the user.
+- `(*Auth).AddressChanged(ctx, id, keep)` (A55): for an app to call when a user's
+  email or phone changes. In one transaction it ends the user's sessions but
+  `keep`, forgets the devices and cancels every flow, link and invitation under
+  way. Events: `address.changed`, and `session.ended` and `device.removed` with
+  reason `address_changed`.
 
 ### Changed
+
 - Tries at a code are bounded by the code, its sends, the address and the pair,
   and no longer by a counter of the user's (A56).
 - A proof that had no code to compare isn't counted (A56).
+
+### Security
+
+- A code, a recovery link or an invitation is refused once the address it was
+  sent to is no longer the user's (A55), as an expired one is, and a flow already
+  past it can't set a password or make a session. Nothing to change in an app.
+  The `Directory` is asked for an address at more steps than before.
+- Two proofs of one method make one factor (A55). With an emailed code as a first
+  method, a code to the old address and one to the new counted as two and
+  verified the session.
 
 ## [v0.13.0] - 2026-12-25
 

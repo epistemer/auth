@@ -485,16 +485,24 @@ someone else's session.
 ```go
 func (a *Auth) CheckPassword(ctx context.Context, pw string, hints ...string) error
 func (a *Auth) SetPassword(ctx context.Context, id UserID, pw string) error // seeding and admin tools
+func (a *Auth) HashPassword(ctx context.Context, pw string, hints ...string) (HashedPassword, error) // A54
+func (a *Auth) SetHashedPassword(ctx context.Context, id UserID, h HashedPassword) error             // A54
 func (a *Auth) Invite(ctx context.Context, id UserID) (token string, err error)
 func (a *Auth) Factors(ctx context.Context, id UserID) ([]FactorInfo, error)
 func (a *Auth) RemoveFactor(ctx context.Context, s *Session, factorID string) error
 func (a *Auth) ResetFactors(ctx context.Context, id UserID) error // an admin's answer to a lost phone
 func (a *Auth) DeleteUser(ctx context.Context, id UserID) error   // everything auth holds for the user
+// A55. The user's email or phone changed: ends every session but keep, forgets
+// the devices and cancels every flow, link and invitation under way (§5.3.9).
+func (a *Auth) AddressChanged(ctx context.Context, id UserID, keep SessionID) error
 func (a *Auth) Sweep(ctx context.Context) error                   // removes what has expired
 func (a *Auth) Rekey(ctx context.Context) error                   // re-encrypts under the current secret (§5.12)
 ```
 
 `FactorInfo` has an ID, the method, a label and two times (added, used).
+
+`HashedPassword` (A54) is a judged password and its hash, in memory alone. It
+prints as its name only.
 
 Added by A25:
 
@@ -1203,6 +1211,10 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    hints; a password that is one trivial pattern as a whole; and zxcvbn's
    estimate of its guesses, over the embedded lists and the hints, whose
    score must reach `password.min_score` (A3, ADR 0006).
+   *(A54)* `HashPassword` calls it with the hints that the app gives, and
+   `SetHashedPassword` refuses a password that wasn't judged against the name
+   and every address that the Directory gives for the user, compared without
+   case, width or a phone number's punctuation.
 5. There are no rules about character classes, and no expiry by age.
 
 ### 5.3 Codes and links
@@ -1229,6 +1241,43 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    cookie. A wrong, spent or expired link is found in a read transaction,
    without taking the store's write lock.
 7. Codes and tokens are compared in constant time.
+8. *(A55)* **A code, a link or an invitation counts only while the address it
+   was sent to is the user's.** What the `Directory` gives is asked again when
+   the code matched, when a link or an invitation is used, at every later step
+   of the flow, and once more after a new password was hashed. The address is
+   compared folded, so the same one written another way is no change, and by
+   channel, so a changed phone leaves a code sent to the email good. An
+   invitation counts while its address is either of the user's two; one made
+   for a user with no address was sent nowhere, and stands.
+   - The refusal says nothing: `ErrBadCode`, as for an expired one, and for a
+     flow already past its code `ErrFlowExpired`, as for a flow that expired. It
+     sets no password and makes no session. The event is `proof.refused`, reason
+     `address_changed`. A wrong code asks the `Directory` nothing, so §5.1.3
+     holds.
+   - A code or a link whose record names no address is refused. No release has
+     written one: this is for a store that something else changed.
+   - A session is not a code: one that a code to the old address signed in lives
+     on, until `AddressChanged` or `RevokeUser`.
+   - A `ProveAddress` flow has no user, and a module's proof names an address of
+     its provider's: this rule reads neither.
+9. *(A55)* **`AddressChanged(ctx, id, keep)`**, in one transaction, ends the
+   user's sessions but `keep`, forgets their devices, and cancels every flow,
+   link and invitation that names them, on both channels, whichever changed, and
+   `keep`'s own flows too. `keep` stays as it is: its tokens, its level, and what
+   it proved with its time, so a change of PIN right after needs no second proof.
+   An empty `keep`, or one that isn't the user's, keeps none. The password,
+   factors, PIN and identities stay. It sends nothing: auth knows the new address
+   alone. It records `session.ended` for each session and `device.removed` for
+   each device, with reason `address_changed`, and one `address.changed`.
+   - The app commits the new address first, then calls it, since auth's store
+     never joins the app's transaction. Called before the commit, it leaves the
+     old address's holder able to prove a code and finish before the commit, and
+     to keep that session. A second call does no harm, so an app that can't risk
+     stopping between the two calls it last in its transaction and again after
+     the commit.
+   - A `Finish` beside it either comes first, as if a moment before the change,
+     and its session ends with the others, or finds its flow gone. A password
+     that came first stays.
 
 ### 5.4 Authenticator apps and recovery codes
 
@@ -1366,12 +1415,13 @@ the OIDC section add their own.
    has `TrustDevices`, a registered device of that user.
 2. The second methods are the user's enrolled factors (TOTP, and later a
    passkey) and a recovery code. A user with no enrolled factor has the code
-   sent to an address instead, when the `Directory` returns one. Once a
-   factor is enrolled, a code sent to an address is no longer a second proof
-   for that user: a mailbox must not be a way around an authenticator. Two
-   proofs that reach the user through one address count as one; a proof
-   with an `Address` (an identity's verified email) counts as one that came
-   through that address (A25).
+   sent to an address instead, when the `Directory` returns one. Once a factor
+   is enrolled, a code sent to an address is no longer a second proof for that
+   user: a mailbox must not be a way around an authenticator. Two proofs that
+   reach the user through one address count as one, and so do two of one
+   method, such as a code to an address before it changed and one after
+   *(A55)*; a proof with an `Address` (an identity's verified email) counts as
+   one that came through that address (A25).
 3. `Ready` is true when the session would be verified, or when the policy
    has `AllowUnverified` and the first method is proven.
 4. When the policy needs verification and the user has no second method,
@@ -2056,6 +2106,13 @@ flow, err = a.Follow(ctx, r.PostFormValue("link"))
 _, err = a.Finish(ctx, flow.Token, auth.NewPassword(pw))
 ```
 
+When the user's email or phone changes, commit it, then (A55):
+
+```go
+// sess made the change; "" when staff did, which signs the user out everywhere
+err := a.AddressChanged(ctx, sess.User, sess.ID)
+```
+
 ### 6.5 Adding an authenticator app
 
 ```go
@@ -2155,6 +2212,17 @@ milestone that makes it possible.
 - A flow is refused after `flow.lifetime` and after a successful `Finish`. A
   `Finish` refused for a weak new password leaves it usable.
 - A `StepUp` flow can't be finished for another session.
+
+**An address that changes (A55)**
+- A code, a link and an invitation sent to an address the user has left are
+  refused as an expired one is, in every flow, and the other channel's still
+  count; a flow past its code sets no password and makes no session, also when
+  the address changes while the password is hashed.
+- `AddressChanged` ends every session but the one it keeps, which stays fresh,
+  forgets the devices, and cancels what is under way, for that user alone; so it
+  does beside a code being entered, a sign-in and a recovery finishing, and a
+  second call.
+- Records that name no address sign nobody out.
 
 **Passwords**
 - A 1024-byte password in Arabic, and one of 200 spaces and letters, sign in
@@ -2464,4 +2532,8 @@ Changes Claude made under the ownership terms, or on epistemer's choice where th
 | A50 | 2026-12-23 | §4.3, §5.1.9 | `ReplaceFactors()`, a `FinishOption` for an `Enroll` of a second factor: the user's other factors of the method are removed in the transaction that stores the new one. An app with one authenticator a person had to call `RemoveFactor` after `Finish`; when that was refused (the proof aged past `fresh.window` between the two, or the session ended) or the program stopped, the old authenticator went on signing in. Additive, under neozp D19 |
 | A51 | 2026-12-23 | §4.1, §4.14, §5.1.9, §5.16.21–22 | `Policy.ChangeUnverified`, read with `AllowUnverified`: where an app takes a password alone, a session that isn't verified may change the password or the PIN under §5.1.9's other rules; factors and identities still need a verified one. `KeepTokens()` holds also for a bearer session that the step-up leaves unverified, since its level doesn't rise. Without both, such an app's user can sign in and then neither set a PIN, change the password nor confirm anything |
 | A52 | 2026-12-25 | §4.14, §5.8.2 | `throttle.first`, an optional key: the first wait after `throttle.free` failures of a user or a pair, where it was fixed at a second. An app whose rule is one wait after five failures (`throttle.first` equal to `throttle.ceiling`) could only have it doubling from a second. The address's counter keeps the second: it counts whoever shares the address. Default unchanged. Additive, under neozp D19 |
+| A54 | 2026-12-25 | §4.5, §5.2.4 | `HashPassword` and `SetHashedPassword`: the slow half of `SetPassword` before the app takes a lock or makes the user. An app that sets the first password in the transaction that makes the member held its lock on the staff for as long as a hash takes, and for its turn among `password.concurrency`. A password judged without the user's name or an address is refused as the app's mistake. The Directory has to find the user, so a member that a transaction makes gets the password once it commits. Additive; locked by epistemer on 2026-12-26. A53 (`With`, #69) was dropped the same day, and its number stays unused |
+
+| A55 | 2026-12-26 | §4.5, §5.3.8–9, §5.7.2, §6.4, §7 | What happens to an address that is no longer the user's. A code, a link or an invitation sent to it is refused, and a flow it proved goes no further, with the answers an expired one gets; no new API. `AddressChanged(ctx, id, keep)` ends the other sessions, forgets the devices and cancels what is under way, in one write. Two proofs of one method are one factor, so a code to the old address and one to the new don't verify a session. Decided by epistemer on 2026-12-26 ("Add both to auth"). A53 and A54 are taken by open pull requests |
+
 | A56 | 2026-12-26 | §5.8.1, §5.8.7, §5.8.9 | Tries at a code are bounded by the code, its sends, the address and the pair, and no longer by a counter of the user's. A proof that had no code to compare isn't counted. No signature changes ([ADR 0007](adr/0007-throttle-counters.md)) |

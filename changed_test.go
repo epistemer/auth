@@ -203,7 +203,7 @@ func TestCodeToAnOldAddressCounts(t *testing.T) {
 	}
 	sub := userSubject("u1", "192.0.2.1")
 	sub.secret = secretCode
-	c := k.counterOf(t, sub, counterUserCode)
+	c := k.counterOf(t, sub, counterPairCode)
 	if c == nil || c.Failures != 1 {
 		t.Errorf("counter %v", c)
 	}

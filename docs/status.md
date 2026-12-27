@@ -3,6 +3,32 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-27: `SetHashedPassword` refuses what `SetPassword` would (A54)
+
+- **Found by the review of A54 (#71),** each proved with a failing test, then
+  fixed. None was released:
+  - a phone number given to `HashPassword` in other groups than the `Directory`
+    has counted as the same, but its groups are what a password is judged
+    by, so one that held the number was set;
+  - a password judged before an admin asked for longer or better ones, or by
+    another `Auth`, was set all the same;
+  - one `HashedPassword` could be set for two users, who then had one salt.
+- **How they got in:** A54 cut `SetPassword` in two and asked what the second half
+  needs to know about the user. What the first half knew besides (the settings,
+  the `Auth`, that a hash is made for one) wasn't written down as something that
+  has to still hold. The comparison took the rule for counting tries by address,
+  where grouping means nothing, in place of the one that judging uses.
+- **Why nothing caught them:** the tests gave the hints right or left one out. The
+  one with a phone in another form asserted that it was accepted. No test put
+  the two halves beside `SetPassword` with the same password.
+- **Now:** `TestAHashedPasswordIsJudgedAsSetPasswordJudges` does, and
+  `TestAHashedPasswordIsForWhatItWasJudgedFor` changes what it was judged by.
+- **For an app:** give each address as the `Directory` will. Another form is an
+  error of the app's, and nothing is set.
+- **Decided for you:** a new year between the two halves is let through. It only
+  changes which years are guessed first.
+- **Next:** a second look, then a tag of the root module.
+
 ## 2026-12-26: what bounds the tries at a code (A56)
 
 - **Landed:** tries at a code are bounded by the code, its sends, the address
@@ -50,8 +76,8 @@ taken for you, what's next, and what's waiting on you.
   and none for this event. Every test's directory kept its addresses still, so
   none could fail. `moves` in `changed_test.go` changes one, for the flows to
   come.
-- **Next:** the review by Gemini, then a tag of the root module: v0.14.0, unless
-  #69 and #71 (A53, A54) are released first. The nested modules don't change.
+- **Next:** the review by Gemini, then a tag of the root module: v0.14.0, with
+  A54 (#71). A53 (#69) was dropped. The nested modules don't change.
 - **Waiting on you:** nothing.
 
 ## 2026-12-25: a password hashed before the lock (A54)

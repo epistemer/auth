@@ -24,7 +24,7 @@ func addressMethod(ch Channel) string {
 }
 
 // ProveAddress starts a flow that proves control of an address that no
-// user need hold: an applicant's phone, or a new address before it
+// user need hold: a newcomer's phone, or a new address before it
 // replaces a user's own. It offers the channel's code and nothing else.
 // Its Finish returns the address and makes nothing: the proof is the
 // app's to keep.

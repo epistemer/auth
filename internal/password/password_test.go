@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/epistemer/auth/internal/testtext"
 	"golang.org/x/text/unicode/norm"
@@ -337,5 +340,50 @@ func BenchmarkParams(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// A password that some hints refuse is refused with more of them, wherever they
+// stand: SetHashedPassword counts on it, since an app may give more than the
+// user's own.
+func TestMoreHintsLetNoMoreThrough(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	some := func(letters string, n int) string {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = letters[r.IntN(len(letters))]
+		}
+		return string(b)
+	}
+	const letters, others = "abcdefghijklmnopqrstuvwxyz", "0123456789#;=?!"
+	rules := Rules{MinLength: 8, MinScore: 4, Year: 2026}
+	refused := 0
+	for range 4000 {
+		// Two short words, which only the estimate knows as the user's.
+		own := some(letters, 2) + " " + some(letters, 3)
+		written := []rune(own)
+		if r.IntN(2) == 0 {
+			slices.Reverse(written)
+		}
+		for i := range written {
+			if r.IntN(2) == 0 {
+				written[i] = unicode.ToUpper(written[i])
+			}
+		}
+		pw := string(written) + some(others, 5+r.IntN(3))
+		if Check(pw, rules, own) == OK {
+			continue
+		}
+		refused++
+		more := []string{own}
+		for range 1 + r.IntN(80) {
+			more = slices.Insert(more, r.IntN(len(more)), some(letters, 3+r.IntN(5)))
+		}
+		if Check(pw, rules, more...) == OK {
+			t.Errorf("%q, with the hint %q, passes with %q", pw, own, more)
+		}
+	}
+	if refused < 500 {
+		t.Errorf("only %d passwords were refused at all", refused)
 	}
 }

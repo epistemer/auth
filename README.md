@@ -161,6 +161,13 @@ a device the user hasn't registered, `SignOutRefresh` ends a bearer
 session with its refresh token alone, and `ProveAddress` proves a phone or
 email that no user holds yet.
 
+### An email or phone that changes
+
+A code, a link or an invitation is refused once the address it was sent to is
+no longer the user's. After the app saves a new address, `AddressChanged(ctx,
+userID, sess.ID)` ends the user's other sessions, forgets their devices and
+cancels what is still on its way, in one write.
+
 ### OpenID Connect
 
 `auth/oidc` signs in with a provider by the authorization code flow, with

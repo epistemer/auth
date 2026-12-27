@@ -479,6 +479,17 @@ func (a *Auth) proveCode(ctx context.Context, token string, hash []byte, rec *st
 	}
 	// A ProveAddress flow has no user to ask about (§5.16.17).
 	if Purpose(rec.Purpose) != PurposeAddress {
+		// Asked only once the code matched, so a wrong code costs the same for
+		// a known and an unknown login, and refused as an expired one is
+		// (§5.3.8).
+		ok, err := a.reaches(ctx, UserID(rec.UserId), method, channel)
+		if err != nil {
+			return before, err
+		}
+		if !ok {
+			a.record(ctx, Event{Kind: "proof.refused", User: UserID(rec.UserId), Session: SessionID(rec.SessionId), Method: method, Reason: addressChanged})
+			return before, ErrBadCode
+		}
 		u, err := a.user(ctx, UserID(rec.UserId))
 		if err != nil {
 			return before, err

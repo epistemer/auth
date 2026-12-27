@@ -323,6 +323,9 @@ func (a *Auth) view(ctx context.Context, rec *storepb.Flow, sess *storepb.Sessio
 	if rec.UnlinkedMethod != "" {
 		return view{}, nil
 	}
+	if err := a.stillReached(ctx, rec); err != nil {
+		return view{}, err
+	}
 	v, err := a.viewOf(ctx, rec, sess)
 	// A module method past its caps is no longer offered in this flow
 	// (§5.5.9).
@@ -542,7 +545,9 @@ func countsAsSecond(m string, enrolled []string) bool {
 // twoFactors reports whether proofs hold a first method and a second
 // method in two distinct proofs: a method that may be either, proved once,
 // is one factor, not two (§5.7.1), and two proofs that reached the user
-// through one address are one (§5.7.2). Once the user has enrolled a
+// through one address are one (§5.7.2). One method proved twice is one factor
+// too: a session signed in by a code to an old address and stepped up by one to
+// the new has still proved a code alone (A55). Once the user has enrolled a
 // factor, only it or a recovery code is a second method: a code sent to an
 // address no longer is, also when it was proved before the enrolment
 // (§5.7.2).
@@ -558,7 +563,7 @@ func (a *Auth) twoFactors(proofs []*storepb.Factor, enrolled []string) bool {
 			continue
 		}
 		for j, q := range proofs {
-			if i == j || !second(q.Method) {
+			if i == j || p.Method == q.Method || !second(q.Method) {
 				continue
 			}
 			if len(p.Channel) > 0 && bytes.Equal(p.Channel, q.Channel) {

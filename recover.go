@@ -107,14 +107,23 @@ func (a *Auth) useLink(ctx context.Context, link string, p Purpose, method strin
 	key := secrets.KeyFromToken([]byte(link), "flow")
 	var token string
 	var rec *storepb.Flow
+	var l *storepb.Link
 	bad := ""
 	// A read first: a wrong link, the common case for a forged or guessed
 	// one, never takes the store's write lock (neozp D10).
 	err := a.db.View(func(tx *bolt.Tx) error {
 		var err error
-		_, bad, err = checkLink(tx, lh, p, a.now().UnixNano())
+		l, bad, err = checkLink(tx, lh, p, a.now().UnixNano())
 		return err
 	})
+	// A link that went to an address the user has left is refused as an
+	// expired one is (§5.3.8).
+	if err == nil && bad == "" {
+		var ok bool
+		if ok, err = a.reaches(ctx, UserID(l.UserId), method, l.Channel); err == nil && !ok {
+			bad = addressChanged
+		}
+	}
 	if err == nil && bad == "" {
 		err = a.db.Update(func(tx *bolt.Tx) error {
 			bad, token, rec = "", "", nil
@@ -275,6 +284,11 @@ func (a *Auth) finishPassword(ctx context.Context, hash []byte, rec *storepb.Flo
 	}
 	if whileHashing != nil {
 		whileHashing()
+	}
+	// Hashing takes its time, and may wait its turn: an address that changed
+	// meanwhile takes the flow with it (§5.3.8).
+	if err := a.stillReached(ctx, rec); err != nil {
+		return Result{}, err
 	}
 	var replaced bool
 	var ended []string

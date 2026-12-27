@@ -96,33 +96,7 @@ func (a *Auth) DeleteUser(ctx context.Context, id UserID) error {
 		if _, err := forgetDevices(tx, id); err != nil {
 			return err
 		}
-		flows, err := keysOfUser(ctx, tx, store.Flows, id, func(v []byte) (string, error) {
-			var f storepb.Flow
-			err := proto.Unmarshal(v, &f)
-			return f.UserId, err
-		})
-		if err != nil {
-			return err
-		}
-		links, err := keysOfUser(ctx, tx, store.Links, id, func(v []byte) (string, error) {
-			var l storepb.Link
-			err := proto.Unmarshal(v, &l)
-			return l.UserId, err
-		})
-		if err != nil {
-			return err
-		}
-		for _, k := range flows {
-			if err := store.Delete(tx, store.Flows, k); err != nil {
-				return err
-			}
-		}
-		for _, k := range links {
-			if err := store.Delete(tx, store.Links, k); err != nil {
-				return err
-			}
-		}
-		return nil
+		return dropPending(ctx, tx, id)
 	})
 	if err != nil {
 		return err
@@ -131,6 +105,38 @@ func (a *Auth) DeleteUser(ctx context.Context, id UserID) error {
 		a.record(ctx, Event{Kind: "session.ended", User: id, Session: SessionID(s), Reason: "user_deleted"})
 	}
 	a.record(ctx, Event{Kind: "user.deleted", User: id})
+	return nil
+}
+
+// dropPending removes the flows, links and invitations that name a user, in
+// tx. They have no index by user, so it reads every one.
+func dropPending(ctx context.Context, tx *bolt.Tx, id UserID) error {
+	flows, err := keysOfUser(ctx, tx, store.Flows, id, func(v []byte) (string, error) {
+		var f storepb.Flow
+		err := proto.Unmarshal(v, &f)
+		return f.UserId, err
+	})
+	if err != nil {
+		return err
+	}
+	links, err := keysOfUser(ctx, tx, store.Links, id, func(v []byte) (string, error) {
+		var l storepb.Link
+		err := proto.Unmarshal(v, &l)
+		return l.UserId, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, k := range flows {
+		if err := store.Delete(tx, store.Flows, k); err != nil {
+			return err
+		}
+	}
+	for _, k := range links {
+		if err := store.Delete(tx, store.Links, k); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

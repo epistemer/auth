@@ -36,6 +36,9 @@ Amendments A54, A55, A56, A57 and A58, in the root module.
   its length needs room for it. Tokens from before go on working.
 - `Sweep` removes a few hundred records to a write transaction. Stopped half way,
   it leaves the rest to the next (A58).
+- Every hint of `CheckPassword` counts as an attacker's first guess, whatever its
+  place in the list, and one over 1024 bytes is judged by its first 1024. A few
+  passwords that hold a hint are refused now that passed before.
 
 ### Security
 

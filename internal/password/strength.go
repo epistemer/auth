@@ -18,8 +18,6 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
-
-	"golang.org/x/text/unicode/norm"
 )
 
 // maxJudged is how many characters of a password the estimator reads, as
@@ -172,32 +170,27 @@ type match struct {
 // judge holds what one estimate needs besides the password.
 type judge struct {
 	c       *corpus
-	user    map[string]int // the hints, ranked in the order given
+	user    map[string]bool // the hints
 	userMax int
 	year    int // the reference year: dates near it are guessed first
 }
 
+// newJudge takes hints that ReadHint read.
 func newJudge(year int, hints []string) *judge {
-	j := &judge{c: load(), user: map[string]int{}, year: year}
+	j := &judge{c: load(), user: map[string]bool{}, year: year}
 	add := func(w string) {
 		if w == "" {
 			return
 		}
-		if _, ok := j.user[w]; !ok {
-			j.user[w] = len(j.user) + 1
-			j.userMax = max(j.userMax, utf8.RuneCountInString(w))
-		}
+		j.user[w] = true
+		j.userMax = max(j.userMax, utf8.RuneCountInString(w))
 	}
-	// zxcvbn ranks each hint whole. A login or an address whole rarely
-	// appears in a password, so its words are ranked too, and joined: "Red
+	// zxcvbn takes each hint whole. A login or an address whole rarely
+	// appears in a password, so its words are taken too, and joined: "Red
 	// Hat" gives red hat, red, hat and redhat.
 	for _, h := range hints {
-		if len(h) > MaxInput {
-			h = strings.ToValidUTF8(h[:MaxInput], "")
-		}
-		n := norm.NFKC.String(h)
-		add(string(lowerRunes([]rune(n))))
-		ws := words(n, 1)
+		add(h)
+		ws := words(h, 1)
 		for _, w := range ws {
 			if utf8.RuneCountInString(w) >= 3 {
 				add(w)

@@ -3,8 +3,10 @@ package auth
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strings"
-	"unicode"
+	"sync"
 
 	"github.com/epistemer/errors"
 	bolt "go.etcd.io/bbolt"
@@ -19,16 +21,29 @@ import (
 // (with the issuer), whole-password patterns and zxcvbn's estimate. Every
 // path that sets a password calls it.
 func (a *Auth) CheckPassword(ctx context.Context, pw string, hints ...string) error {
-	hints = append(hints, a.cfg.AuthIssuer())
-	switch password.Check(pw, password.Rules{
+	return checkPassword(pw, a.passwordRules(), hints)
+}
+
+// passwordRules are what the settings ask of a new password now.
+type passwordRules struct {
+	password.Rules
+	issuer string
+}
+
+func (a *Auth) passwordRules() passwordRules {
+	return passwordRules{issuer: a.cfg.AuthIssuer(), Rules: password.Rules{
 		MinLength: a.cfg.AuthPasswordMinLength(),
 		MinScore:  a.cfg.AuthPasswordMinScore(),
 		Year:      a.now().Year(),
-	}, hints...) {
+	}}
+}
+
+func checkPassword(pw string, r passwordRules, hints []string) error {
+	switch password.Check(pw, r.Rules, slices.Concat(hints, []string{r.issuer})...) {
 	case password.OK:
 		return nil
 	case password.TooShort:
-		return ErrPasswordTooShort.With(a.cfg.AuthPasswordMinLength())
+		return ErrPasswordTooShort.With(r.MinLength)
 	case password.TooLong:
 		return ErrPasswordTooLong
 	case password.Common:
@@ -76,59 +91,71 @@ func (a *Auth) SetPassword(ctx context.Context, id UserID, pw string) error {
 	if err != nil {
 		return err
 	}
-	return a.setPassword(ctx, u, h)
+	return a.setPassword(ctx, u, h.phc)
 }
 
 // HashedPassword is a new password that HashPassword judged and hashed, for
-// SetHashedPassword. It prints as its name only.
-type HashedPassword struct {
+// SetHashedPassword and one user. It prints and logs as its name only.
+type HashedPassword struct{ *judgedPassword }
+
+type judgedPassword struct {
 	phc   string
+	by    *Auth
+	rules passwordRules
 	hints map[string]bool // what it was judged against, folded
+
+	mu   sync.Mutex
+	user UserID // whose it is, once it was set
 }
 
-func (h HashedPassword) String() string   { return "hashed password" }
-func (h HashedPassword) GoString() string { return h.String() }
+func (h HashedPassword) String() string       { return "hashed password" }
+func (h HashedPassword) GoString() string     { return h.String() }
+func (h HashedPassword) LogValue() slog.Value { return slog.StringValue(h.String()) }
 
 // HashPassword does the slow part of SetPassword before a user is there, or
 // before the app takes a lock (A54): it judges pw as any new password, and
-// hashes it. hints are the user's name and every address, as the Directory
-// will give them, and whatever else CheckPassword would get.
+// hashes it. hints are the user's name and every address, written as the
+// Directory will give them, and whatever else CheckPassword would get.
 func (a *Auth) HashPassword(ctx context.Context, pw string, hints ...string) (HashedPassword, error) {
-	if err := a.CheckPassword(ctx, pw, hints...); err != nil {
+	rules := a.passwordRules()
+	if err := checkPassword(pw, rules, hints); err != nil {
 		return HashedPassword{}, err
 	}
 	phc, err := a.hasher.Hash(ctx, pw)
 	if err != nil {
 		return HashedPassword{}, err
 	}
-	h := HashedPassword{phc: phc, hints: map[string]bool{}}
+	h := &judgedPassword{phc: phc, by: a, rules: rules, hints: map[string]bool{}}
 	for _, hint := range hints {
 		h.hints[foldHint(hint)] = true
 	}
-	return h, nil
+	return HashedPassword{h}, nil
 }
 
-// foldHint is a hint as SetHashedPassword compares it: an address like the
-// ones that auth counts, and a name in one case and width.
+// foldHint is a hint as SetHashedPassword compares it: no more than what
+// judging a password overlooks too, so two hints that fold to one refuse the
+// same passwords. A phone number in groups doesn't: each group is a word.
 func foldHint(s string) string {
-	if a := normalizeAddr(s); strings.Contains(a, "@") || a != "" && !strings.ContainsFunc(s, unicode.IsLetter) {
-		return a
-	}
 	return strings.ToLower(strings.TrimSpace(norm.NFKC.String(s)))
 }
 
 // SetHashedPassword is SetPassword for a password that HashPassword judged. It
-// hashes nothing, so a transaction that holds a lock can call it. The Directory
-// has to find the user, so one that a transaction makes is there once it
-// commits. A password that wasn't judged against the user's name and addresses,
-// as the Directory gives them now, is an error of the app's and no refusal:
-// nothing is set.
+// hashes nothing, so it can be called under a lock. The Directory has to find
+// the user, so one that a transaction makes is there once it commits. auth's
+// store is no part of such a transaction: once this returns, the password is
+// set and the notice sent, whatever becomes of the app's.
+//
+// A password that SetPassword might refuse now is an error of the app's and no
+// refusal, and nothing is set: one that wasn't judged against the user's name
+// and addresses, as the Directory gives them, one judged by another Auth, or
+// before a setting asked for more; judge it again. So is one that another user
+// has already: two with one hash would show that they have one password.
 func (a *Auth) SetHashedPassword(ctx context.Context, id UserID, h HashedPassword) error {
 	if err := validID(id); err != nil {
 		return err
 	}
-	if h.phc == "" {
-		return errors.New("auth: SetHashedPassword needs a password from HashPassword")
+	if h.judgedPassword == nil || h.by != a {
+		return errors.New("auth: SetHashedPassword needs a password from this Auth's HashPassword")
 	}
 	u, err := a.user(ctx, id)
 	if err != nil {
@@ -140,16 +167,28 @@ func (a *Auth) SetHashedPassword(ctx context.Context, id UserID, h HashedPasswor
 	}
 	for _, hint := range hints {
 		if hint = foldHint(hint); hint != "" && !h.hints[hint] {
-			return errors.New("auth: SetHashedPassword: HashPassword wasn't given the user's name and every address")
+			return errors.New("auth: SetHashedPassword: HashPassword wasn't given the user's name and every address, as the Directory gives them")
 		}
 	}
-	return a.setPassword(ctx, u, h)
+	if now := a.passwordRules(); now.MinLength > h.rules.MinLength || now.MinScore > h.rules.MinScore || now.issuer != h.rules.issuer {
+		return errors.New("auth: SetHashedPassword: the settings for passwords changed after HashPassword")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.user != "" && h.user != id {
+		return errors.New("auth: SetHashedPassword: another user has this password's hash; hash it for each")
+	}
+	if err := a.setPassword(ctx, u, h.phc); err != nil {
+		return err
+	}
+	h.user = id
+	return nil
 }
 
 // setPassword stores a judged password, and tells what that did.
-func (a *Auth) setPassword(ctx context.Context, u User, h HashedPassword) error {
+func (a *Auth) setPassword(ctx context.Context, u User, phc string) error {
 	id := u.ID
-	replaced, ended, err := a.storePassword(id, h.phc, "")
+	replaced, ended, err := a.storePassword(id, phc, "")
 	if err != nil {
 		return err
 	}

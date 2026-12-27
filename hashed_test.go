@@ -2,6 +2,7 @@ package auth
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -28,11 +29,13 @@ func TestHashedPassword(t *testing.T) {
 		}
 	}
 
-	h, err := k.HashPassword(k.ctx, next, "sara fathy ", "SARA@shop.example", "+201000000001")
+	h, err := k.HashPassword(k.ctx, next, "sara fathy ", "SARA@shop.example", "+20 100 000 0001")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := fmt.Sprintf("%v %+v %#v %s", h, h, h, h); strings.Contains(s, "$") || strings.Contains(s, "sara") {
+	var logged strings.Builder
+	slog.New(slog.NewJSONHandler(&logged, nil)).Info("set", "h", h)
+	if s := fmt.Sprintf("%v %+v %#v %s %s", h, h, h, h, logged.String()); !strings.Contains(logged.String(), `"h":"hashed password"`) || strings.Contains(s, "$") || strings.Contains(s, "sara") {
 		t.Errorf("it prints as %q", s)
 	}
 	flow, err := k.signIn(t, "sara@shop.example", goodPassword)
@@ -84,4 +87,83 @@ func TestAHashedPasswordIsJudgedAgainstItsUser(t *testing.T) {
 	if _, err := k.signIn(t, "sara@shop.example", goodPassword); err != nil {
 		t.Errorf("the password that was there: %v", err)
 	}
+}
+
+// What SetPassword refuses, the two halves of it refuse too, in whatever form
+// the app gave what the password was judged against.
+func TestAHashedPasswordIsJudgedAsSetPasswordJudges(t *testing.T) {
+	for name, c := range map[string]struct {
+		user User
+		addr []string
+		pw   string
+		told []string // what HashPassword gets
+	}{
+		"a phone given in groups":    {User{ID: "u1"}, []string{"", "+33612345678"}, "seven quiet lamps 33612345678 rivers", []string{"+33 6 12 34 56 78"}},
+		"a phone given in one":       {User{ID: "u1"}, []string{"", "+20 100 000 0001"}, "seven quiet lamps 0001 rivers", []string{"+201000000001"}},
+		"a name of digits":           {User{ID: "u1", Name: "773322"}, nil, "seven quiet lamps 773322 rivers", []string{"773-322"}},
+		"a name that is one numeral": {User{ID: "u1", Name: "\u216b77"}, nil, "seven quiet lamps xii77 rivers", []string{"77"}},
+	} {
+		k := newKit(t)
+		k.addUser(t, "till", c.user, "", c.addr...)
+		if err := k.SetPassword(k.ctx, "u1", c.pw); !errors.Is(err, ErrPasswordPersonal) {
+			t.Fatalf("%s: SetPassword: %v, want %v", name, err, ErrPasswordPersonal)
+		}
+		h, err := k.HashPassword(k.ctx, c.pw, c.told...)
+		if err == nil {
+			err = k.SetHashedPassword(k.ctx, "u1", h)
+		}
+		if err == nil {
+			t.Errorf("%s: a password that holds it was set", name)
+		}
+	}
+}
+
+// A judged password is good for the settings that it was judged by, for the
+// Auth that judged it, and for one user.
+func TestAHashedPasswordIsForWhatItWasJudgedFor(t *testing.T) {
+	const pw = "seven quiet lamps over 19 rivers"
+	judged := func(k *kit) HashedPassword {
+		t.Helper()
+		h, err := k.HashPassword(k.ctx, pw, "Sara Fathy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	refused := func(name string, k *kit, id UserID, h HashedPassword) {
+		t.Helper()
+		if err := k.SetHashedPassword(k.ctx, id, h); err == nil || errors.Public(err) != errors.Unknown {
+			t.Errorf("%s: %v, want an error that is no refusal", name, err)
+		}
+		if has, err := k.hasPassword(id); has || err != nil {
+			t.Errorf("%s: it has a password: %v, %v", name, has, err)
+		}
+	}
+	for name, change := range map[string]func(*config){
+		"longer passwords": func(c *config) { c.minLength = 40 },
+		"better ones":      func(c *config) { c.minScore = 4 },
+		"another issuer":   func(c *config) { c.issuer = "Rivers" },
+	} {
+		var cfg *config
+		k := newKitWith(t, func(c *config) { cfg, c.minScore = c, 3 })
+		k.addUser(t, "sara", User{ID: "u1", Name: "Sara Fathy"}, "")
+		h := judged(k)
+		change(cfg)
+		refused(name, k, "u1", h)
+	}
+
+	k, other := newKit(t), newKit(t)
+	for _, k := range []*kit{k, other} {
+		k.addUser(t, "sara", User{ID: "u1", Name: "Sara Fathy"}, "")
+		k.addUser(t, "sara2", User{ID: "u2", Name: "Sara Fathy"}, "")
+	}
+	h := judged(k)
+	refused("another Auth", other, "u1", h)
+	// The transaction around it may run again, for the same user.
+	for range 2 {
+		if err := k.SetHashedPassword(k.ctx, "u1", h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused("a second user", k, "u2", h) // two hashes with one salt say that two passwords are one
 }

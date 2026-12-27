@@ -33,6 +33,7 @@ type config struct {
 	lifetime         time.Duration
 	flow             time.Duration
 	minLength        int
+	minScore         int
 	memory, passes   int
 	insecure         bool
 	origins          []string
@@ -46,7 +47,7 @@ func defaults() *config {
 	return &config{
 		issuer: "toyshop", secret: cfgx.NewSecret(strings.Repeat("k", 32)),
 		idle: 24 * time.Hour, remembered: 720 * time.Hour, lifetime: 2160 * time.Hour,
-		flow: 15 * time.Minute, minLength: 12, memory: 19, passes: 1,
+		flow: 15 * time.Minute, minLength: 12, minScore: 4, memory: 19, passes: 1,
 		free: 5, tries: 5, window: time.Hour, codeLen: 6, grace: 10 * time.Second,
 	}
 }
@@ -70,7 +71,7 @@ func (c *config) AuthLinkLifetime() time.Duration          { return 30 * time.Mi
 func (c *config) AuthInvitationLifetime() time.Duration    { return 72 * time.Hour }
 func (c *config) AuthDeviceLifetime() time.Duration        { return 2160 * time.Hour }
 func (c *config) AuthPasswordMinLength() int               { return c.minLength }
-func (c *config) AuthPasswordMinScore() int                { return 4 }
+func (c *config) AuthPasswordMinScore() int                { return c.minScore }
 func (c *config) AuthPasswordMemory() int                  { return c.memory }
 func (c *config) AuthPasswordTime() int                    { return c.passes }
 func (c *config) AuthPasswordConcurrency() int             { return 4 }

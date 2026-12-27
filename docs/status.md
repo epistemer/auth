@@ -3,6 +3,34 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-27: one reading of a hint, for judging and for comparing (A54)
+
+- **Found by the second look at A54 (#71),** each proved with a failing test,
+  then fixed. None was released. `SetHashedPassword` compared hints in a way of
+  its own, so it took two for one that a password is judged by differently:
+  - with a space at an end, a hint wasn't matched whole (`Al Li `), and a password
+    that holds a name of two short words was set;
+  - a hint over 1024 bytes was dropped or cut before it was put into NFKC and
+    trimmed, and compared after. So a name behind a thousand spaces, or in letters
+    of full width, wasn't judged at all, and counted as judged.
+- **Found beside them:** a hint's place in the list set how soon an attacker was
+  thought to try it, as in zxcvbn. An app that gives more hints than the name and
+  the addresses made the user's own name dearer to guess, so a password passed
+  that `SetPassword` refuses.
+- **How they got in:** the first fix below wrote down which differences judging
+  overlooks, and wrote them a second time, next to the comparison. Judging itself
+  read a hint in two places, each with its own order of steps and its own answer
+  to a long one.
+- **Why nothing caught them:** the tests put one form of a hint beside another,
+  and never one that is long, or a password that only the estimate refuses.
+- **Now:** `password.ReadHint` reads a hint, once, and judging sees nothing else of
+  it. `SetHashedPassword` compares what it returns. Every hint is an attacker's
+  first guess (ADR 0006). `TestAHashedPasswordIsJudgedAsSetPasswordJudges` has the
+  five cases, and `TestMoreHintsLetNoMoreThrough` tries thousands of passwords.
+- **For an app:** a few passwords that hold a name or an address are refused now
+  that passed before, by `CheckPassword` too.
+- **Next:** a look at this fix, then a tag of the root module.
+
 ## 2026-12-27: `SetHashedPassword` refuses what `SetPassword` would (A54)
 
 - **Found by the review of A54 (#71),** each proved with a failing test, then
@@ -27,7 +55,7 @@ taken for you, what's next, and what's waiting on you.
   error of the app's, and nothing is set.
 - **Decided for you:** a new year between the two halves is let through. It only
   changes which years are guessed first.
-- **Next:** a second look, then a tag of the root module.
+- **Next:** done; see the entry above.
 
 ## 2026-12-26: a user's address that changes (A55)
 

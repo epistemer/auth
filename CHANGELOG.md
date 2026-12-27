@@ -18,6 +18,12 @@ Amendments A54 and A55, in the root module.
   way. Events: `address.changed`, and `session.ended` and `device.removed` with
   reason `address_changed`.
 
+### Changed
+
+- Every hint of `CheckPassword` counts as an attacker's first guess, whatever its
+  place in the list, and one over 1024 bytes is judged by its first 1024. A few
+  passwords that hold a hint are refused now that passed before.
+
 ### Security
 
 - A code, a recovery link or an invitation is refused once the address it was

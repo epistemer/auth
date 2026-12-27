@@ -5,12 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/epistemer/errors"
 	bolt "go.etcd.io/bbolt"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/epistemer/auth/internal/password"
 	"github.com/epistemer/auth/internal/store"
@@ -102,7 +100,7 @@ type judgedPassword struct {
 	phc   string
 	by    *Auth
 	rules passwordRules
-	hints map[string]bool // what it was judged against, folded
+	hints map[string]bool // what it was judged against, as it was read
 
 	mu   sync.Mutex
 	user UserID // whose it is, once it was set
@@ -127,16 +125,9 @@ func (a *Auth) HashPassword(ctx context.Context, pw string, hints ...string) (Ha
 	}
 	h := &judgedPassword{phc: phc, by: a, rules: rules, hints: map[string]bool{}}
 	for _, hint := range hints {
-		h.hints[foldHint(hint)] = true
+		h.hints[password.ReadHint(hint)] = true
 	}
 	return HashedPassword{h}, nil
-}
-
-// foldHint is a hint as SetHashedPassword compares it: no more than what
-// judging a password overlooks too, so two hints that fold to one refuse the
-// same passwords. A phone number in groups doesn't: each group is a word.
-func foldHint(s string) string {
-	return strings.ToLower(strings.TrimSpace(norm.NFKC.String(s)))
 }
 
 // SetHashedPassword is SetPassword for a password that HashPassword judged. It
@@ -166,7 +157,7 @@ func (a *Auth) SetHashedPassword(ctx context.Context, id UserID, h HashedPasswor
 		return err
 	}
 	for _, hint := range hints {
-		if hint = foldHint(hint); hint != "" && !h.hints[hint] {
+		if hint = password.ReadHint(hint); hint != "" && !h.hints[hint] {
 			return errors.New("auth: SetHashedPassword: HashPassword wasn't given the user's name and every address, as the Directory gives them")
 		}
 	}

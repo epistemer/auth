@@ -92,16 +92,22 @@ func TestAHashedPasswordIsJudgedAgainstItsUser(t *testing.T) {
 // What SetPassword refuses, the two halves of it refuse too, in whatever form
 // the app gave what the password was judged against.
 func TestAHashedPasswordIsJudgedAsSetPasswordJudges(t *testing.T) {
+	filler := strings.Repeat("a", 350)
 	for name, c := range map[string]struct {
 		user User
 		addr []string
 		pw   string
 		told []string // what HashPassword gets
 	}{
-		"a phone given in groups":    {User{ID: "u1"}, []string{"", "+33612345678"}, "seven quiet lamps 33612345678 rivers", []string{"+33 6 12 34 56 78"}},
-		"a phone given in one":       {User{ID: "u1"}, []string{"", "+20 100 000 0001"}, "seven quiet lamps 0001 rivers", []string{"+201000000001"}},
-		"a name of digits":           {User{ID: "u1", Name: "773322"}, nil, "seven quiet lamps 773322 rivers", []string{"773-322"}},
-		"a name that is one numeral": {User{ID: "u1", Name: "\u216b77"}, nil, "seven quiet lamps xii77 rivers", []string{"77"}},
+		"a short name with a space more":   {User{ID: "u1", Name: "Al Li"}, nil, "al li#k;v=m?", []string{"Al Li "}},
+		"a name backwards, with a space":   {User{ID: "u1", Name: "Sara Fathy"}, nil, "yhtaf aras#k;v=m?", []string{"sara fathy "}},
+		"a name after a thousand spaces":   {User{ID: "u1", Name: "Sara"}, nil, "sara juggles 47 lamps at noon", []string{strings.Repeat(" ", 1024) + "Sara"}},
+		"a long name in wide letters":      {User{ID: "u1", Name: filler + " sara"}, nil, "sara juggles 47 lamps at noon", []string{wide(filler + " sara")}},
+		"a name behind twenty other hints": {User{ID: "u1", Name: "Al Li"}, nil, "iL lA#k;v=2025", append(strings.Fields("ab1 cd2 ef3 gh4 ij5 kl6 mn7 op8 qr9 st0 uv1 wx2 yz3 ab4 cd5 ef6 gh7 ij8 kl9 mn0"), "Al Li")},
+		"a phone given in groups":          {User{ID: "u1"}, []string{"", "+33612345678"}, "seven quiet lamps 33612345678 rivers", []string{"+33 6 12 34 56 78"}},
+		"a phone given in one":             {User{ID: "u1"}, []string{"", "+20 100 000 0001"}, "seven quiet lamps 0001 rivers", []string{"+201000000001"}},
+		"a name of digits":                 {User{ID: "u1", Name: "773322"}, nil, "seven quiet lamps 773322 rivers", []string{"773-322"}},
+		"a name that is one numeral":       {User{ID: "u1", Name: "\u216b77"}, nil, "seven quiet lamps xii77 rivers", []string{"77"}},
 	} {
 		k := newKit(t)
 		k.addUser(t, "till", c.user, "", c.addr...)
@@ -116,6 +122,17 @@ func TestAHashedPasswordIsJudgedAsSetPasswordJudges(t *testing.T) {
 			t.Errorf("%s: a password that holds it was set", name)
 		}
 	}
+}
+
+// wide is s in the letters of full width, which are the same ones to a judge
+// and take three bytes each.
+func wide(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r > ' ' && r < 0x7f {
+			return r + 0xfee0
+		}
+		return r
+	}, s)
 }
 
 // A judged password is good for the settings that it was judged by, for the

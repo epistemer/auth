@@ -199,7 +199,7 @@ func TestDictionaryMatch(t *testing.T) {
 	for _, m := range jd.omnimatch([]rune("foobar")) {
 		if m.pattern == dictionary && m.list == userList && !m.reversed && m.sub == nil {
 			users = append(users, string(m.token))
-			if want := map[string]int{"foo": 1, "bar": 2}[m.word]; m.rank != want {
+			if m.rank != 1 { // whichever comes first
 				t.Errorf("%s: rank %d", m.word, m.rank)
 			}
 		}
@@ -222,7 +222,7 @@ func testJudge(words map[string]int) *judge {
 		c.words[w] = entry{0, r}
 		c.maxLen = max(c.maxLen, len(w))
 	}
-	return &judge{c: c, user: map[string]int{}, year: 2026}
+	return &judge{c: c, user: map[string]bool{}, year: 2026}
 }
 
 func TestReverseMatch(t *testing.T) {

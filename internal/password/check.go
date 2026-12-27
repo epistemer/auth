@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Reason says why a new password was refused. auth maps each to its public
@@ -45,7 +47,11 @@ func Check(pw string, r Rules, hints ...string) Reason {
 		return TooShort
 	}
 	lower := strings.ToLower(n)
-	for _, h := range hints {
+	read := make([]string, len(hints))
+	for i, h := range hints {
+		read[i] = ReadHint(h)
+	}
+	for _, h := range read {
 		for _, part := range words(h, minPart) {
 			if strings.Contains(lower, part) {
 				return Personal
@@ -55,7 +61,7 @@ func Check(pw string, r Rules, hints ...string) Reason {
 	if simple(lower) {
 		return Simple
 	}
-	e := estimateLong(newJudge(r.Year, hints), runes)
+	e := estimateLong(newJudge(r.Year, read), runes)
 	if e.score() >= r.MinScore {
 		return OK
 	}
@@ -109,12 +115,22 @@ func blame(e estimate) Reason {
 	return best
 }
 
-// words splits a hint into lower-case words of at least least characters:
-// "sara.ali@example.com" gives sara, example with least 4.
+// ReadHint is a hint as Check reads it: without the space around it, its first
+// MaxInput bytes, NFKC, in lower case. Check knows nothing else of a hint, so
+// two that are read alike refuse the same passwords.
+func ReadHint(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > MaxInput {
+		s = strings.ToValidUTF8(s[:MaxInput], "")
+	}
+	return strings.ToLower(strings.TrimSpace(norm.NFKC.String(s)))
+}
+
+// words splits a hint that ReadHint read into words of at least least
+// characters: "sara.ali@example.com" gives sara, example with least 4.
 func words(hint string, least int) []string {
-	hint, _ = Normalize(hint)
 	var out []string
-	for _, f := range strings.FieldsFunc(strings.ToLower(hint), func(r rune) bool {
+	for _, f := range strings.FieldsFunc(hint, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}) {
 		if utf8.RuneCountInString(f) >= least {

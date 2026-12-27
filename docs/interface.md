@@ -1213,8 +1213,9 @@ func (p Pooled) Check(ctx context.Context, id auth.UserID, perm *access.Perm) er
    score must reach `password.min_score` (A3, ADR 0006).
    *(A54)* `HashPassword` calls it with the hints that the app gives, and
    `SetHashedPassword` refuses a password that wasn't judged against the name
-   and every address that the Directory gives for the user, compared without
-   case or width alone: a phone number in groups is judged by its groups, so the
+   and every address that the Directory gives for the user, compared as
+   judging reads them, without case, width, the space around them or what is
+   past 1024 bytes: a phone number in groups is judged by its groups, so the
    app gives it as the Directory does. It refuses one that was judged before
    the length, the score or the issuer changed to ask for more, one of another
    `Auth`, and one that another user has already, whose salt they would share.

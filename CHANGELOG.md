@@ -31,6 +31,9 @@ Amendments A54, A55, A56 and A57, in the root module.
 - A device's label is cleaned as a factor's is: 64 characters, no control
   characters. A client's name (`Client.UserAgent`) is cut at 256 bytes, and
   control characters and bytes that are no text are dropped (A57).
+- Every hint of `CheckPassword` counts as an attacker's first guess, whatever its
+  place in the list, and one over 1024 bytes is judged by its first 1024. A few
+  passwords that hold a hint are refused now that passed before.
 
 ### Security
 

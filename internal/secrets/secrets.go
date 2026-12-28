@@ -30,7 +30,12 @@ const (
 	Sign  Purpose = "sign"  // access token signatures
 	Seal  Purpose = "seal"  // encryption at rest
 	PINs  Purpose = "pins"  // HMACs of PINs (A35)
+
+	Refreshes Purpose = "refresh" // what a session's refresh tokens share (A58)
 )
+
+// purposes are all of them: one that isn't here has no key.
+var purposes = []Purpose{Codes, Sign, Seal, PINs, Refreshes}
 
 const (
 	salt       = "github.com/epistemer/auth"
@@ -56,12 +61,22 @@ type Keys struct {
 
 type keyset map[Purpose][]byte
 
+// of returns the key for p. It panics for a purpose with none: a MAC under no
+// key would be one that anybody can make.
+func (ks keyset) of(p Purpose) []byte {
+	k := ks[p]
+	if len(k) == 0 {
+		panic("secrets: no key is derived for " + string(p))
+	}
+	return k
+}
+
 func derive(secret []byte) (keyset, error) {
 	if len(secret) < MinSecret {
 		return nil, ErrShortSecret
 	}
 	ks := keyset{}
-	for _, p := range []Purpose{Codes, Sign, Seal, PINs} {
+	for _, p := range purposes {
 		k, err := hkdf.Key(sha256.New, secret, []byte(salt), info+string(p), 32)
 		if err != nil {
 			return nil, err
@@ -94,16 +109,16 @@ func (k *Keys) HasPrevious() bool { return k.previous != nil }
 // MAC returns HMAC-SHA256 of the parts under the current key for p. The
 // parts are length-prefixed, so ("ab","c") and ("a","bc") differ.
 func (k *Keys) MAC(p Purpose, parts ...[]byte) []byte {
-	return mac(k.current[p], parts)
+	return mac(k.current.of(p), parts)
 }
 
 // Verify reports whether sum is the MAC of parts under the current key for
 // p or, during a rotation, the previous one. Both are always computed, so
 // the time taken doesn't say which matched.
 func (k *Keys) Verify(p Purpose, sum []byte, parts ...[]byte) bool {
-	ok := hmac.Equal(sum, mac(k.current[p], parts))
+	ok := hmac.Equal(sum, mac(k.current.of(p), parts))
 	if k.previous != nil {
-		ok = hmac.Equal(sum, mac((*k.previous)[p], parts)) || ok
+		ok = hmac.Equal(sum, mac(k.previous.of(p), parts)) || ok
 	}
 	return ok
 }
@@ -114,7 +129,7 @@ func (k *Keys) MACPrevious(p Purpose, parts ...[]byte) ([]byte, bool) {
 	if k.previous == nil {
 		return nil, false
 	}
-	return mac((*k.previous)[p], parts), true
+	return mac(k.previous.of(p), parts), true
 }
 
 // KeyIDs are the fingerprints of the current and the previous key for p,
@@ -123,9 +138,9 @@ func (k *Keys) MACPrevious(p Purpose, parts ...[]byte) ([]byte, bool) {
 func (k *Keys) KeyIDs(p Purpose) (current, previous []byte) {
 	id := func(key []byte) []byte { return mac(key, [][]byte{[]byte("key id")})[:8] }
 	if k.previous != nil {
-		previous = id((*k.previous)[p])
+		previous = id(k.previous.of(p))
 	}
-	return id(k.current[p]), previous
+	return id(k.current.of(p)), previous
 }
 
 // SignKey returns copies of the current signing key, and of the previous
@@ -133,9 +148,9 @@ func (k *Keys) KeyIDs(p Purpose) (current, previous []byte) {
 // other purpose's key ever leaves this package.
 func (k *Keys) SignKey() (current, previous []byte) {
 	if k.previous != nil {
-		previous = bytes.Clone((*k.previous)[Sign])
+		previous = bytes.Clone(k.previous.of(Sign))
 	}
-	return bytes.Clone(k.current[Sign]), previous
+	return bytes.Clone(k.current.of(Sign)), previous
 }
 
 func mac(key []byte, parts [][]byte) []byte {
@@ -156,18 +171,18 @@ func mac(key []byte, parts [][]byte) []byte {
 // to ad. The result is a format byte, a random nonce, and the ciphertext with
 // its tag.
 func (k *Keys) Seal(plaintext, ad []byte) ([]byte, error) {
-	return seal(k.current[Seal], plaintext, ad)
+	return seal(k.current.of(Seal), plaintext, ad)
 }
 
 // Open decrypts what Seal made, under the current seal key or, during a
 // rotation, the previous one. stale reports that it opened only under the
 // previous key, so the caller should seal it again.
 func (k *Keys) Open(sealed, ad []byte) (plaintext []byte, stale bool, err error) {
-	if pt, err := open(k.current[Seal], sealed, ad); err == nil {
+	if pt, err := open(k.current.of(Seal), sealed, ad); err == nil {
 		return pt, false, nil
 	}
 	if k.previous != nil {
-		if pt, err := open((*k.previous)[Seal], sealed, ad); err == nil {
+		if pt, err := open(k.previous.of(Seal), sealed, ad); err == nil {
 			return pt, true, nil
 		}
 	}

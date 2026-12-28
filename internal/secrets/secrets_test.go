@@ -34,7 +34,7 @@ func TestShortSecret(t *testing.T) {
 func TestPurposesDiffer(t *testing.T) {
 	k := mustNew(t, secretA, nil)
 	seen := map[string]Purpose{}
-	for _, p := range []Purpose{Codes, Sign, Seal} {
+	for _, p := range purposes {
 		key := k.current[p]
 		if len(key) != 32 {
 			t.Fatalf("%s: %d bytes", p, len(key))
@@ -193,4 +193,18 @@ func TestTokens(t *testing.T) {
 	if id := NewID(); len(id) != 22 {
 		t.Fatalf("id %q", id)
 	}
+}
+
+// A purpose without a key has none to make a MAC with, rather than an empty one.
+func TestAPurposeWithoutAKey(t *testing.T) {
+	k, err := New([]byte(strings.Repeat("s", MinSecret)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("a MAC under no key")
+		}
+	}()
+	k.MAC("nobody's", []byte("x"))
 }

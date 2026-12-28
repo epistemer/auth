@@ -146,6 +146,8 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          # Rule 8: the names a file here can't hold. Empty in a fork's pull request.
+          NEOZP_PRIVATE_NAMES: ${{ secrets.NEOZP_PRIVATE_NAMES }}
         run: |
           args=()
           if [ "$EVENT" = pull_request ]; then

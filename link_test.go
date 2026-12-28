@@ -183,7 +183,16 @@ func TestLinkNotNew(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
-		"a recovery": func(k *kit) { k.Recover(k.ctx, "new9") },
+		// Under way once its first proof is made (A59).
+		"a recovery": func(k *kit) {
+			k.dir.mu.Lock()
+			k.dir.addrs["u9"][ChannelEmail] = "nine@toyshop.example"
+			k.dir.mu.Unlock()
+			recoverLink(t, k, "new9")
+			if _, err := k.Follow(k.ctx, k.lastMessage(t, "nine@toyshop.example").Token); err != nil {
+				t.Fatal(err)
+			}
+		},
 	}
 	for name, setup := range cases {
 		k := newIdPKit(t, &fakeIdP{}, WithPolicy(allowUnverified))

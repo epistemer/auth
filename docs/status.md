@@ -3,6 +3,11 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-28: v0.14.0
+
+- **In it:** A54 (#71) to A59 (#78), below, in the root module alone.
+- **Next:** the tag on the merge commit.
+
 ## 2026-12-28: more hints make no password dearer to guess (A54)
 
 - **Found by the third look at A54 (#71),** proved with a failing test, then
@@ -80,6 +85,21 @@ taken for you, what's next, and what's waiting on you.
 - **Decided for you:** a new year between the two halves is let through. It only
   changes which years are guessed first.
 - **Next:** done; see the entry above.
+
+## 2026-12-26: flows of their own (A59)
+
+- **Landed:** each use of a recovery link or an invitation has a flow of its own, so
+  a second factor is proved by whoever finishes. A recovery counts as under way for a
+  new user only once its first proof is made. `Finish` refuses a proof by a recovery
+  code or a PIN that was replaced since. `RevokeUser` also ends sign-ins that are
+  under way.
+- **Records:** a PIN and a set of recovery codes have an `edition`, new with each, and
+  a proof names it. A record from before has none, and a proof by it stands until it is
+  replaced. `Link.flow_token` is reserved. Nobody is signed out, and a flow under way
+  goes on.
+- **Tests:** `apart_test.go`. `TestRecoverByLink`, `TestLinkLifecycle`,
+  `TestInviteAccept` and `TestAcceptRecover` held that a second use returns the same
+  flow, and hold now that it doesn't; `TestLinkNotNew`'s recovery makes its first proof.
 
 ## 2026-12-26: two refresh records a session (A58, ADR 0015)
 

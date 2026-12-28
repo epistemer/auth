@@ -5,14 +5,14 @@ description: How to use auth (github.com/epistemer/auth), neozp's authentication
 
 # Using auth
 
-Written for **auth v0.13.0** (2026-12-25), with `authschema/v0.5.0`, `approval/v0.1.0`,
+Written for **auth v0.14.0** (2026-12-28), with `authschema/v0.5.0`, `approval/v0.1.0`,
 `passkey/v0.4.0`, `oidc/v0.3.0` and `apikey/v0.2.0`, cfgx, i18n and errors. Look
 at the version in the app's go.mod; if it's newer, read the repo's
 CHANGELOG.md. The source is `https://github.com/epistemer/auth`; docs/interface.md is the
 full contract, §6 its examples, and `examples/shop` a whole app with an
 end-to-end test. Load the `cfgx` and `errors` skills too.
 
-Release tags this skill is written for: `v0.13.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.5.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
+Release tags this skill is written for: `v0.14.0`, `accesspg/v0.2.0`, `accesspg/v0.3.0`, `apikey/v0.2.0`, `approval/v0.1.0`, `authschema/v0.5.0`, `oidc/v0.3.0`, `passkey/v0.4.0`.
 
 ## The model
 
@@ -58,7 +58,7 @@ a, err := auth.New(db, cfg, dir, mailer,
 )
 ```
 
-**Under a lock of the app's** (unreleased, A54): `h, err :=
+**Under a lock of the app's** (A54, since v0.14.0): `h, err :=
 a.HashPassword(ctx, pw, name, email, phone)` judges and hashes a new password
 before the lock is taken or the user is there, and `SetHashedPassword(ctx, id,
 h)` stores it. Give it the name and every address as the `Directory` will, a
@@ -160,7 +160,8 @@ res.Write(w) // session and device cookies; clears the flow cookie
   the app puts `Message.Token` in a URL. The link's GET renders a POST form
   holding the link (`no-store`, `no-referrer`) and writes nothing; only the
   POST calls `Follow` (A29, neozp D10: mail scanners fetch GETs). `Accept`
-  the same. A user with an enrolled factor must prove it after
+  the same. Each call starts a flow of its own (A59, since v0.14.0): call it
+  once and keep the flow in its cookie. A user with an enrolled factor must prove it after
   the link (`flow.Offers`). `Finish(..., auth.NewPassword(pw))` sets the
   password and makes no session.
 - **Invitation:** `Invite(ctx, id)` returns the token and sends
@@ -364,12 +365,13 @@ if p.Action != "pricing.publish" { tx.Rollback(ctx); return errWrongAction }
   admin's answer to a lost phone).
 - `SetPassword` (seeding, admin tools), `CheckPassword` (strength, with
   hints such as the login).
-- **A user's email or phone changes** (A55, new after v0.13.0): commit the new
+- **A user's email or phone changes** (A55, since v0.14.0): commit the new
   address, then `a.AddressChanged(ctx, userID, keep)`. It ends the user's other
   sessions, forgets the devices and cancels every code, link and invitation under
   way. `keep` is the ID of the session that made the change; pass `""` when
   staff made it. It sends nothing: tell the old address yourself. Don't build it
-  from `RevokeUser` and `ForgetDevice`: they leave what is under way. A code sent
+  from `RevokeUser` and `ForgetDevice`: they leave codes, links and invitations
+  (`RevokeUser` ends sign-ins under way, since A59). A code sent
   to the old address is refused anyway, as an expired one is, as soon as the
   `Directory` gives the new one. In a test, `authtest`'s `AddUser` with the same
   ID and another address is the change.
@@ -568,7 +570,7 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
   one wait. An address's waits always start at a second. A config without
   `AuthThrottleFirst` gets the default.
 
-## Changed since v0.13.0
+## Changed in v0.14.0
 
 - **Tries at a code** (A56) are bounded by the code (`code.tries`), its sends
   (`code.hourly`), the client address and the pair, and no longer by a counter of
@@ -580,6 +582,8 @@ yourself and rate-limit wrong keys there. Tests: `apikeytest.New(t)`.
 - **A refresh token** (A58) is 110 characters long, where it was 43. Keep it as
   opaque text of any length. `Sweep` may stop half way when `ctx` ends; the next one
   does the rest.
+- **A password's strength**: a few that hold a hint, or are made of three pieces or
+  more, are refused now that passed before, by `CheckPassword` too.
 
 ## Out of v0.6
 

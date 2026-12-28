@@ -57,7 +57,7 @@ func (a *Auth) newRecoverySet(tx *bolt.Tx, user UserID) ([]string, error) {
 		return nil, err
 	}
 	now := a.now().UnixNano()
-	c := &storepb.Credential{Method: MethodRecoveryCode, Key: []byte("set"), Data: data, Label: "Recovery codes", Added: now}
+	c := &storepb.Credential{Method: MethodRecoveryCode, Key: []byte("set"), Data: data, Label: "Recovery codes", Added: now, Edition: newEdition()}
 	return codes, store.Put(tx, store.Credentials, recoveryKey(user), c)
 }
 
@@ -89,19 +89,19 @@ func recoveryHash(code string) []byte {
 }
 
 // useRecovery spends a recovery code of the user, in tx, and reports
-// whether one matched. Every code of the set is compared, and the first
+// whether one matched and the set's edition. Every code of the set is compared, and the first
 // unused match chosen, in constant time.
-func useRecovery(tx *bolt.Tx, user UserID, sum []byte, now int64) (bool, error) {
+func useRecovery(tx *bolt.Tx, user UserID, sum []byte, now int64) (matched bool, edition []byte, err error) {
 	c := new(storepb.Credential)
 	if err := store.Get(tx, store.Credentials, recoveryKey(user), c); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return false, nil
+			return false, nil, nil
 		}
-		return false, err
+		return false, nil, err
 	}
 	d := new(storepb.RecoveryData)
 	if err := proto.Unmarshal(c.Data, d); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	hit := -1
 	for i, h := range d.Hashes {
@@ -114,15 +114,15 @@ func useRecovery(tx *bolt.Tx, user UserID, sum []byte, now int64) (bool, error) 
 		hit = subtle.ConstantTimeSelect(match&unused&first, i, hit)
 	}
 	if hit < 0 {
-		return false, nil
+		return false, nil, nil
 	}
 	d.Used[hit] = true
 	data, err := proto.Marshal(d)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	c.Data, c.Used = data, now
-	return true, store.Put(tx, store.Credentials, recoveryKey(user), c)
+	return true, c.Edition, store.Put(tx, store.Credentials, recoveryKey(user), c)
 }
 
 // proveRecovery checks a recovery code, counted against throttling first,
@@ -182,12 +182,12 @@ func (a *Auth) proveRecovery(ctx context.Context, token string, hash []byte, rec
 				return errOffered
 			}
 		}
-		matched, err := useRecovery(tx, UserID(cur.UserId), sum, now)
+		matched, edition, err := useRecovery(tx, UserID(cur.UserId), sum, now)
 		if err != nil || !matched {
 			return err
 		}
 		ok = true
-		cur.Proofs = append(cur.Proofs, &storepb.Factor{Method: MethodRecoveryCode, At: now})
+		cur.Proofs = append(cur.Proofs, &storepb.Factor{Method: MethodRecoveryCode, At: now, Credential: edition})
 		rec = cur
 		return store.Put(tx, store.Flows, hash, cur)
 	})

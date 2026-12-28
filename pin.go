@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"slices"
 	"strings"
 	"time"
@@ -41,6 +42,13 @@ type PINInfo struct {
 // password, with no entry in credential_keys.
 func pinKey(id UserID) []byte {
 	return store.Key([]byte(id), []byte(MethodPIN), store.CredKey(nil))
+}
+
+// newEdition is a new PIN's, or a new set of recovery codes' (A59).
+func newEdition() []byte {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return b
 }
 
 // pinRecord is a user's PIN credential and its data, or nil for none, or
@@ -201,7 +209,7 @@ func (a *Auth) setPIN(ctx context.Context, hash []byte, sess *storepb.Session, u
 			return err
 		}
 		return store.Put(tx, store.Credentials, pinKey(u.ID), &storepb.Credential{
-			Method: MethodPIN, Data: data, Added: a.now().UnixNano(),
+			Method: MethodPIN, Data: data, Added: a.now().UnixNano(), Edition: newEdition(),
 		})
 	})
 	switch {
@@ -229,8 +237,9 @@ func (a *Auth) provePIN(ctx context.Context, token string, hash []byte, rec *sto
 	user := UserID(rec.UserId)
 	p, _ := normalizePIN(pin)
 	reason := ""
+	var edition []byte
 	err := a.db.Update(func(tx *bolt.Tx) error {
-		reason = ""
+		reason, edition = "", nil
 		c, d, stale, err := a.pinRecordTx(tx, user)
 		if err != nil {
 			return err
@@ -259,7 +268,7 @@ func (a *Auth) provePIN(ctx context.Context, token string, hash []byte, rec *sto
 				d.Mac = a.pinMAC(user, p)
 				d.KeyId, _ = a.keys.KeyIDs(secrets.PINs)
 			}
-			c.Used = a.now().UnixNano()
+			c.Used, edition = a.now().UnixNano(), c.Edition
 		} else if d.Failures >= uint32(a.pinTries()) {
 			reason = "locked_now"
 		} else {
@@ -295,7 +304,7 @@ func (a *Auth) provePIN(ctx context.Context, token string, hash []byte, rec *sto
 		a.record(ctx, Event{Kind: "proof.refused", User: u.ID, Session: SessionID(rec.SessionId), Method: MethodPIN, Reason: "disabled"})
 		return before, ErrUserDisabled
 	}
-	rec, err = a.addProof(hash, &storepb.Factor{Method: MethodPIN, At: a.now().UnixNano()})
+	rec, err = a.addProof(hash, &storepb.Factor{Method: MethodPIN, At: a.now().UnixNano(), Credential: edition})
 	if err != nil {
 		return before, err
 	}

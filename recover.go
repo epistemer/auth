@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -51,18 +52,18 @@ func (a *Auth) resolve(ctx context.Context, login string, p Purpose) (*storepb.F
 	return rec, nil
 }
 
-// Follow returns the flow an emailed link belongs to. Holding the link is
-// the proof. It spends nothing, and a second call returns the same flow,
-// but it writes the store: call it only in the POST of the form the link's
-// GET renders, never on the GET a mail scanner fetches (neozp D10). A
-// wrong, spent, cancelled or expired link is ErrBadCode (§5.3.6).
+// Follow starts the flow of an emailed link. Holding the link is the proof.
+// It spends nothing, and each call starts a flow of its own (A59), so an app
+// calls it once and keeps the flow's token. It writes the store: call it only
+// in the POST of the form the link's GET renders, never on the GET a mail
+// scanner fetches (neozp D10). A wrong, spent, cancelled or expired link is ErrBadCode (§5.3.6).
 func (a *Auth) Follow(ctx context.Context, link string) (Flow, error) {
 	return a.useLink(ctx, link, PurposeRecover, MethodEmailLink)
 }
 
-// Accept starts, or returns again, the flow of an invitation. Holding the
-// invitation is the only proof; Finish sets the password (§5.1.8). Like
-// Follow, it belongs in a POST.
+// Accept starts the flow of an invitation. Holding the invitation is the
+// proof; Finish sets the password (§5.1.8). Like Follow, it starts a flow of
+// its own each time and belongs in a POST.
 func (a *Auth) Accept(ctx context.Context, invitation string) (Flow, error) {
 	return a.useLink(ctx, invitation, PurposeAccept, methodInvitation)
 }
@@ -93,18 +94,17 @@ func checkLink(tx *bolt.Tx, lh []byte, p Purpose, now int64) (*storepb.Link, str
 	return l, "", nil
 }
 
-// useLink finds a link's flow and adds the link as its proof.
+// useLink starts a flow for a link's holder, with the link as its proof.
 //
-// Only the link's holder can finish: the first use moves the flow to a new
-// token, sealed in the link, so whoever started a Recover, and holds its
-// first token, can't finish it when someone else (or their mail scanner)
-// follows the link. Later uses return that same token and refresh the
-// flow's lifetime, never past the link's own. A link whose flow has ended
-// unspent starts a new one. A link older than the user's password is stale:
-// one recovery or invitation ends the others.
+// Each use has a flow of its own, which holds that proof alone (A59): what a
+// flow needs beside the link is proved by whoever finishes it. Finish spends
+// the link, and the link's other flows with it. The first use ends the flow
+// that sent the link, so whoever started a Recover can't finish it when
+// someone else (or their mail scanner) follows the link. A flow never outlives
+// its link. A link older than the user's password is stale: one recovery or
+// invitation ends the others.
 func (a *Auth) useLink(ctx context.Context, link string, p Purpose, method string) (Flow, error) {
 	lh := secrets.Hash(link)
-	key := secrets.KeyFromToken([]byte(link), "flow")
 	var token string
 	var rec *storepb.Flow
 	var l *storepb.Link
@@ -133,48 +133,36 @@ func (a *Auth) useLink(ctx context.Context, link string, p Purpose, method strin
 				bad = why
 				return err
 			}
-			cur := new(storepb.Flow)
-			err = store.Get(tx, store.Flows, l.FlowHash, cur)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
-				return err
-			}
-			live := err == nil && now < cur.Expires
-			used := live && slices.ContainsFunc(cur.Proofs, func(f *storepb.Factor) bool { return f.Method == method })
-			switch {
-			case live && string(cur.LinkHash) != string(lh):
-				bad = "cancelled" // a newer link replaced it
-				return nil
-			case used:
-				pt, err := secrets.OpenWith(key, l.FlowToken, lh)
-				if err != nil {
+			if len(l.FlowHash) > 0 {
+				first := new(storepb.Flow)
+				err := store.Get(tx, store.Flows, l.FlowHash, first)
+				if err != nil && !errors.Is(err, store.ErrNotFound) {
 					return err
 				}
-				token = string(pt)
-			default:
-				// The first use, or the flow ended unspent: a new token only
-				// the link's holder learns.
-				if !live {
-					cur = &storepb.Flow{Purpose: int32(p), UserId: l.UserId, LinkHash: lh, Created: now}
+				if err == nil && now < first.Expires && !bytes.Equal(first.LinkHash, lh) {
+					bad = "cancelled" // a newer link replaced it
+					return nil
 				}
-				if len(l.FlowHash) > 0 {
+				// A flow that holds the link's proof is a holder's own, from
+				// before A59, and goes on.
+				if !slices.ContainsFunc(first.Proofs, func(f *storepb.Factor) bool { return f.Method == method }) {
 					if err := store.Delete(tx, store.Flows, l.FlowHash); err != nil {
 						return err
 					}
 				}
-				t, h := secrets.NewToken()
-				sealed, err := secrets.SealWith(key, []byte(t), lh)
-				if err != nil {
-					return err
-				}
-				token, l.FlowHash, l.FlowToken = t, h, sealed
+				l.FlowHash = nil
 				if err := store.Put(tx, store.Links, lh, l); err != nil {
 					return err
 				}
-				cur.Proofs = append(cur.Proofs, &storepb.Factor{Method: method, At: now, Channel: l.Channel})
 			}
-			cur.Expires = min(now+int64(a.cfg.AuthFlowLifetime()), l.Expires)
-			rec = cur
-			return store.Put(tx, store.Flows, l.FlowHash, cur)
+			var h []byte
+			token, h = secrets.NewToken()
+			rec = &storepb.Flow{
+				Purpose: int32(p), UserId: l.UserId, LinkHash: lh, Created: now,
+				Expires: min(now+int64(a.cfg.AuthFlowLifetime()), l.Expires),
+				Proofs:  []*storepb.Factor{{Method: method, At: now, Channel: l.Channel}},
+			}
+			return store.Put(tx, store.Flows, h, rec)
 		})
 	}
 	if err != nil {

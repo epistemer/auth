@@ -73,7 +73,7 @@ func TestRecoverByLink(t *testing.T) {
 		t.Fatalf("Follow: %+v %v", got, err)
 	}
 	again, err := k.Follow(k.ctx, m.Token)
-	if err != nil || again.Token != got.Token {
+	if err != nil || again.Token == got.Token || !again.Ready { // a flow of its own (A59)
 		t.Fatalf("Follow twice: %+v %v", again, err)
 	}
 	// Whoever started the recovery holds a token that no longer works.
@@ -240,12 +240,15 @@ func TestLinkLifecycle(t *testing.T) {
 	if err != nil || !f0.Ready {
 		t.Fatalf("the newer link: %+v %v", f0, err)
 	}
-	// Following again refreshes the flow's lifetime, up to the link's.
+	// Following again starts another, and leaves the first as it is (A59).
 	k.clock.advance(10 * time.Minute)
-	if f1, err := k.Follow(k.ctx, second); err != nil || f1.Token != f0.Token || !f1.Expires.Equal(k.clock.now().Add(15*time.Minute)) {
+	if f1, err := k.Follow(k.ctx, second); err != nil || f1.Token == f0.Token || !f1.Expires.Equal(k.clock.now().Add(15*time.Minute)) {
 		t.Fatalf("following again: %+v %v", f1, err)
 	}
-	k.clock.advance(16 * time.Minute) // the flow is gone; the link isn't
+	if kept, err := k.Flow(k.ctx, f0.Token); err != nil || !kept.Expires.Equal(f0.Expires) {
+		t.Fatalf("the first flow: %+v %v", kept, err)
+	}
+	k.clock.advance(16 * time.Minute) // the flows are gone; the link isn't
 	f, err := k.Follow(k.ctx, second)
 	if err != nil || f.Token == f0.Token || !f.Ready {
 		t.Fatalf("a link past its flow: %+v %v", f, err)
@@ -255,18 +258,21 @@ func TestLinkLifecycle(t *testing.T) {
 		t.Errorf("a flow outliving its link: %v", f.Expires)
 	}
 	again, err := k.Follow(k.ctx, second)
-	if err != nil || again.Token != f.Token {
+	if err != nil || again.Token == f.Token {
 		t.Errorf("Follow twice after a new flow: %+v %v", again, err)
 	}
 	if _, err := k.Finish(k.ctx, f.Token, NewPassword(newPassword)); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := k.Finish(k.ctx, again.Token, NewPassword(newPassword)); !errors.Is(err, ErrNotReady) {
+		t.Errorf("the link's other flow after Finish: %v", err)
 	}
 	if _, err := k.Follow(k.ctx, second); !errors.Is(err, ErrBadCode) {
 		t.Errorf("the link after Finish: %v", err)
 	}
 }
 
-// §5.1.8: an invitation. Accept twice returns the same flow; Finish sets the
+// §5.1.8: an invitation. Accept twice gives two flows (A59); Finish sets the
 // password and makes no session; then the invitation is ErrBadCode. An
 // invitation isn't a recovery link, nor the other way round.
 func TestInviteAccept(t *testing.T) {
@@ -287,7 +293,7 @@ func TestInviteAccept(t *testing.T) {
 	if err != nil || !f.Ready || f.Purpose != PurposeAccept {
 		t.Fatalf("Accept: %+v %v", f, err)
 	}
-	if again, err := k.Accept(k.ctx, token); err != nil || again.Token != f.Token {
+	if again, err := k.Accept(k.ctx, token); err != nil || again.Token == f.Token || !again.Ready {
 		t.Fatalf("Accept twice: %+v %v", again, err)
 	}
 	n := k.sentCount()

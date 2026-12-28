@@ -786,7 +786,7 @@ func TestAcceptRecover(t *testing.T) {
 	if _, err := s.Auth.Finish(s.ctx, r.Token, auth.NewPassword("violet comet hums 83 bells")); !errors.Is(err, auth.ErrFlowExpired) {
 		t.Errorf("the starter's token after Follow: %v", err)
 	}
-	if b, err := s.Auth.Follow(s.ctx, m.Token); err != nil || b.Token != a.Token {
+	if b, err := s.Auth.Follow(s.ctx, m.Token); err != nil || b.Token == a.Token {
 		t.Errorf("Follow twice: %v", err)
 	}
 	if _, err := s.Auth.Finish(s.ctx, a.Token, auth.NewPassword("password1234")); !errors.Is(err, auth.ErrPasswordCommon) {

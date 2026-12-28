@@ -379,7 +379,8 @@ func (a *Auth) end(ctx context.Context, user UserID, id SessionID, reason string
 	return nil
 }
 
-// RevokeUser ends every session of a user.
+// RevokeUser ends every session of a user, and every sign-in of theirs that is
+// under way: one that holds its proofs already makes no session after it (A59).
 func (a *Auth) RevokeUser(ctx context.Context, id UserID) error {
 	if err := validID(id); err != nil {
 		return err
@@ -387,8 +388,10 @@ func (a *Auth) RevokeUser(ctx context.Context, id UserID) error {
 	var ended []string
 	err := a.db.Update(func(tx *bolt.Tx) error {
 		var err error
-		ended, err = a.endSessions(tx, id, "")
-		return err
+		if ended, err = a.endSessions(tx, id, ""); err != nil {
+			return err
+		}
+		return dropSignIns(ctx, tx, id)
 	})
 	if err != nil {
 		return err

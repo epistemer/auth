@@ -143,7 +143,7 @@ func (a *Auth) finishSignUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 		}
 		if pinData != nil {
 			if err := store.Put(tx, store.Credentials, pinKey(u.ID), &storepb.Credential{
-				Method: MethodPIN, Data: pinData, Added: now.UnixNano(),
+				Method: MethodPIN, Data: pinData, Added: now.UnixNano(), Edition: newEdition(),
 			}); err != nil {
 				return err
 			}
@@ -213,7 +213,8 @@ func (a *Auth) finishSignUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 
 // isNew is errNotNew unless auth holds nothing for the user: no credential
 // of any method, no device, no session (ended ones too), no unspent
-// invitation and no Recover or Accept flow under way (§5.16.26).
+// invitation or Accept flow under way, and no Recover whose first proof is
+// made (§5.16.26, A59).
 func (a *Auth) isNew(tx *bolt.Tx, id UserID) error {
 	fresh, err := a.newToAuthTx(tx, id)
 	if err != nil {

@@ -20,11 +20,13 @@ import (
 
 // Throttling (interface §5.8, ADR 0007). Each attempt at a proof is counted
 // against three counters, before the proof is checked: the user's, the
-// client address's and the pair's.
+// client address's and the pair's. A code sent to an address has no user's
+// counter: its own tries and its sends bound it (A56).
 
 // The kinds of counter, the first part of a throttle key. Each kind of
-// secret has a user's and a pair's counter of its own: passwords; codes
-// sent to an address; authenticator apps and recovery codes. A success
+// secret has a user's and a pair's counter of its own: passwords;
+// authenticator apps and recovery codes. Codes sent to an address have a
+// pair's. A success
 // clears only its own kind's (review 0019), so a right password can't
 // reset the guesses at a second factor, nor a code from a mailbox the
 // guesses at a password. The address's counter counts every failure.
@@ -32,7 +34,6 @@ const (
 	counterUser       = "u"
 	counterAddr       = "a"
 	counterPair       = "p"
-	counterUserCode   = "uc"
 	counterPairCode   = "pc"
 	counterUserSecond = "u2"
 	counterPairSecond = "p2"
@@ -66,14 +67,15 @@ type subject struct {
 	addrOnly bool
 }
 
-// kinds returns the user's and the pair's counter kinds for s.
+// kinds returns the user's and the pair's counter kinds for s. The user's is
+// empty for a code sent to an address (A56).
 func (s subject) kinds() (user, pair string) {
 	if s.module != "" {
 		return "u:" + s.module, "p:" + s.module
 	}
 	switch s.secret {
 	case secretCode:
-		return counterUserCode, counterPairCode
+		return "", counterPairCode
 	case secretSecond:
 		return counterUserSecond, counterPairSecond
 	}
@@ -154,7 +156,9 @@ func counterKey(kind string, d []byte) counter {
 
 // counters returns the counters an attempt by s touches: all three; the
 // pair's alone for a registered device (§5.8.6); the user's alone without
-// an address, or for a device without one (§5.8.9).
+// an address, or for a device without one (§5.8.9). An attempt at a code
+// sent to an address leaves the user's out (A56), and without an address
+// has none.
 func (s subject) counters() []counter {
 	userKind, pairKind := s.kinds()
 	if s.user == nil || s.addrOnly {
@@ -170,16 +174,18 @@ func (s subject) counters() []counter {
 		}
 		return []counter{counterKey(counterAddr, digest("addr", addr[:]))}
 	}
-	user := counterKey(userKind, s.user)
+	var out []counter
+	if userKind != "" && !(s.device && s.addr.IsValid()) {
+		out = append(out, counterKey(userKind, s.user))
+	}
 	if !s.addr.IsValid() {
-		return []counter{user}
+		return out
 	}
 	addr := s.addr.As16()
-	pair := counterKey(pairKind, digest("pair", s.user, addr[:]))
-	if s.device {
-		return []counter{pair}
+	if !s.device {
+		out = append(out, counterKey(counterAddr, digest("addr", addr[:])))
 	}
-	return []counter{user, counterKey(counterAddr, digest("addr", addr[:])), pair}
+	return append(out, counterKey(pairKind, digest("pair", s.user, addr[:])))
 }
 
 // cleared returns the counters a success clears: the user's and the
@@ -190,7 +196,10 @@ func (s subject) cleared() []counter {
 		return nil
 	}
 	userKind, pairKind := s.kinds()
-	out := []counter{counterKey(userKind, s.user)}
+	var out []counter
+	if userKind != "" {
+		out = append(out, counterKey(userKind, s.user))
+	}
 	if s.addr.IsValid() {
 		addr := s.addr.As16()
 		out = append(out, counterKey(pairKind, digest("pair", s.user, addr[:])))

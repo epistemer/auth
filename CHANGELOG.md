@@ -6,7 +6,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendments A54 and A55, in the root module.
+Amendments A54, A55 and A56, in the root module.
 
 ### Added
 
@@ -20,6 +20,11 @@ Amendments A54 and A55, in the root module.
 
 ### Changed
 
+- Tries at a code are bounded by the code, its sends, the address and the pair,
+  and no longer by a counter of the user's (A56).
+- A proof that had no code to compare isn't counted (A56). An app that answers for a
+  login nobody has by proving a code on a flow of its own calls `Challenge` first, or
+  that try isn't counted.
 - Every hint of `CheckPassword` counts as an attacker's first guess, whatever its
   place in the list, and one over 1024 bytes is judged by its first 1024. A few
   passwords that hold a hint are refused now that passed before.

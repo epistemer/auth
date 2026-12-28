@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -627,4 +628,142 @@ func TestFirstProven(t *testing.T) {
 			t.Errorf("%v: %v", c.rec, got)
 		}
 	}
+}
+
+// A56: a try at a code is counted on the address and on the pair, and not on the user, also for
+// a login that nobody has, and without an address on nothing. What bounds it beside them is the
+// code's own tries and its sends.
+func TestCountersOfACode(t *testing.T) {
+	for name, c := range map[string]struct {
+		login string
+		ctx   func(k *kit) context.Context
+		want  []string
+	}{
+		"a user":             {"sara", func(k *kit) context.Context { return k.from("192.0.2.1") }, []string{counterAddr, counterPairCode}},
+		"nobody":             {"ghost", func(k *kit) context.Context { return k.from("192.0.2.1") }, []string{counterAddr, counterPairCode}},
+		"without an address": {"sara", func(k *kit) context.Context { return k.ctx }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newDeviceKit(t)
+			ctx := c.ctx(k)
+			f, err := k.Recover(ctx, c.login)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := k.Challenge(ctx, f.Token, MethodEmailCode); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := k.Prove(ctx, f.Token, EmailCode("not it")); !errors.Is(err, ErrBadCode) {
+				t.Fatal(err)
+			}
+			if got := k.counterKinds(t); !slices.Equal(got, c.want) {
+				t.Errorf("a wrong code counts on %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// counterKinds are the kinds of the throttle counters in the store, in order.
+func (k *kit) counterKinds(t *testing.T) (kinds []string) {
+	t.Helper()
+	if err := k.db.View(func(tx *bolt.Tx) error {
+		return store.Scan(tx, store.Throttle, nil, func(key, _ []byte) error {
+			kind, _, _ := strings.Cut(string(key), "\x00")
+			if !strings.HasPrefix(kind, "sent_") { // how many codes went out
+				kinds = append(kinds, kind)
+			}
+			return nil
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return kinds
+}
+
+// A56: each client's tries at its own codes are counted apart, in a sign-in, a recovery and the
+// proof of an address, with one long wait and with one that doubles.
+func TestCodesOfTwoClients(t *testing.T) {
+	const here, there = "198.51.100.7", "203.0.113.9"
+	for _, first := range []time.Duration{time.Second, 15 * time.Minute} {
+		for name, start := range map[string]func(k *kit, ctx context.Context) (Flow, error){
+			"recovery": func(k *kit, ctx context.Context) (Flow, error) { return k.Recover(ctx, "sara") },
+			"sign-in": func(k *kit, ctx context.Context) (Flow, error) {
+				f, err := k.SignIn(ctx, "sara", Cookie())
+				if err != nil {
+					return f, err
+				}
+				return k.Prove(ctx, f.Token, Password(goodPassword))
+			},
+			"address": func(k *kit, ctx context.Context) (Flow, error) {
+				return k.ProveAddress(ctx, ChannelEmail, "new@toyshop.example")
+			},
+		} {
+			t.Run(name+" "+first.String(), func(t *testing.T) {
+				k := newExtKit(t, func(c *extConfig) { c.first = first })
+				k.addUser(t, "sara", User{ID: "u1", Name: "sara"}, goodPassword, saraMail)
+				mine, err := start(k, k.from(here))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := k.Challenge(k.from(here), mine.Token, MethodEmailCode); err != nil {
+					t.Fatal(err)
+				}
+				to := saraMail
+				if name == "address" {
+					to = "new@toyshop.example"
+				}
+				code := k.lastCode(t, to)
+				k.clock.advance(time.Minute)
+				for range k.cfg.AuthThrottleFree() {
+					theirs, err := start(k, k.from(there))
+					if err != nil {
+						t.Fatal(err)
+					}
+					k.Challenge(k.from(there), theirs.Token, MethodEmailCode)
+					if _, err := k.Prove(k.from(there), theirs.Token, EmailCode("not it")); !errors.Is(err, ErrBadCode) {
+						t.Fatal(err)
+					}
+				}
+				theirs, _ := start(k, k.from(there))
+				if name != "sign-in" { // whose password waits there too
+					if _, err := k.Prove(k.from(there), theirs.Token, EmailCode("not it")); !errors.Is(err, ErrTooManyAttempts) {
+						t.Errorf("the client that failed %d times isn't waiting: %v", k.cfg.AuthThrottleFree(), err)
+					}
+				}
+				if _, err := k.Prove(k.from(here), mine.Token, EmailCode(code)); err != nil {
+					t.Errorf("the other client's right code: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// A56: a proof with no code to compare isn't counted: none was asked for, or it is used up or
+// over. One that was compared is.
+func TestAProofWithNoCodeToCompare(t *testing.T) {
+	k := newDeviceKit(t)
+	ctx := k.from("192.0.2.1")
+	f, err := k.Recover(ctx, "sara")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prove := func(want int, what string) {
+		t.Helper()
+		if _, err := k.Prove(ctx, f.Token, EmailCode("not it")); !errors.Is(err, ErrBadCode) {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if got := len(k.counterKinds(t)); got != want {
+			t.Errorf("%s: %d counters, want %d", what, got, want)
+		}
+	}
+	prove(0, "no code asked for")
+	if _, err := k.Challenge(ctx, f.Token, MethodEmailCode); err != nil {
+		t.Fatal(err)
+	}
+	k.clock.advance(k.cfg.AuthCodeLifetime())
+	prove(0, "a code that is over")
+	if _, err := k.Challenge(ctx, f.Token, MethodEmailCode); err != nil {
+		t.Fatal(err)
+	}
+	prove(2, "a code that is compared")
 }

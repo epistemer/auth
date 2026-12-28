@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted; amended by interface A20 (each kind of secret has its own user and pair counters) |
+| Status | Accepted; amended by interface A20 (each kind of secret has its own user and pair counters) and A56 (a code sent to an address has no user's counter) |
 | Date | 2026-11-15 |
 | Roadmap item | M1.4 |
 | Deciders | Claude, as owner |
@@ -65,6 +65,15 @@ Writing the code raised questions that the rules didn't settle.
    (§5.8.5). Devices arrive with M2.3, which tests this end to end.
 8. **What is throttled.** Every password proof, in `SignIn` and `StepUp`
    alike. Codes, TOTP and modules' methods join with their milestones.
+9. **Codes sent to an address** (A56). A password and an authenticator live
+   for long, so somebody at many addresses could guess at one for as long as
+   they like, and only the user's counter bounds that. A code has a bound of
+   its own: `code.tries` guesses, and `code.hourly` codes an hour for the user
+   and for the address. So its tries are counted on the client address and on
+   the pair, and the user has no counter of codes. It is the same for a login
+   that nobody has. A proof that had no code to compare (none was asked for, or
+   it is used up or over) takes its count back, as an attempt that tried
+   nothing does (A20).
 
 ## Consequences
 

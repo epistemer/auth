@@ -32,7 +32,10 @@ not in code-reviews."
     passed to `Lookup`, `Require` or a test helper;
   - settings: the getters `cfgx` generates, never a key string;
   - message kinds: the `messages.Declare` value, compared with `.Key()`;
-  - errors: the declared error values with `errors.Is`, never message text;
+  - errors: the declared error values with `errors.Is`, never message text.
+    Answer with a refusal only for the error that means it, and return any
+    other: a database that is gone isn't "you may not" (`neozp-lint`'s
+    `faults`);
   - enums and states: sqlc's or the package's constants of a named type,
     never `state == "open"`.
 - A constant needs a **type of its own**. `const AisleTools = "tools"` is a
@@ -44,7 +47,9 @@ not in code-reviews."
   no letter outside ASCII is written in any file: a test writes `\u00e9`, and
   an Arabic letter not even so (`tools/agents/check` refuses both).
 - `neozp-lint` (`tools/lint`) reports all of these. Fix a finding with a
-  declaration that has a type, not by giving the string a name.
+  declaration that has a type, not by giving the string a name. With `-tests`
+  it reads the tests: a test compares with the constant, and takes a page's
+  words from their key.
 - Where a neozp API still takes a plain `string` for a name (job names,
   audit actions and subject types, files scopes, listing columns, some
   `cfgx` store calls), the package skill says so. Declare the name once as a

@@ -49,7 +49,12 @@ gets fixed in the same pull request.
 7. **Settings live in `cfgx`, never in the database. An app runs as one
    process;** running it as several is out of scope. (2026-12-11)
 8. **Private apps stay private.** Keep the names and details of private apps
-   out of these public repositories; examples and tests use a toy shop.
+   out of these public repositories; examples and tests use a toy shop. That
+   goes for commit messages, branches, pull requests and issues too, and for
+   what tells something without a name: how such an app is built, whom it
+   serves, what was wrong with it. "An app needs it" is enough. Run
+   `tools/agents/check -base origin/main` before you push, not after: it looks
+   for the names from a list that isn't public (`tools/agents/README.md`).
 
 ## How work is done
 

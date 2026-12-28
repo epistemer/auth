@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.14.0] - 2026-12-28
+
 Amendments A54, A55, A56, A57, A58 and A59, in the root module.
 
 ### Added

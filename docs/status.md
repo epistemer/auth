@@ -3,6 +3,11 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-28: v0.14.0
+
+- **In it:** A54 (#71) to A59 (#78), below, in the root module alone.
+- **Next:** the tag on the merge commit.
+
 ## 2026-12-28: more hints make no password dearer to guess (A54)
 
 - **Found by the third look at A54 (#71),** proved with a failing test, then

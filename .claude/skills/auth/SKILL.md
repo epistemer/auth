@@ -58,6 +58,17 @@ a, err := auth.New(db, cfg, dir, mailer,
 )
 ```
 
+**Under a lock of the app's** (unreleased, A54): `h, err :=
+a.HashPassword(ctx, pw, name, email, phone)` judges and hashes a new password
+before the lock is taken or the user is there, and `SetHashedPassword(ctx, id,
+h)` stores it. Give it the name and every address as the `Directory` will, a
+phone number in the same groups: one that is missing or written another way is an
+error of the app's, and nothing is set. So is a password judged before its
+settings asked for more. Hash one for each user. It finds the user
+with the `Directory`, so for a user that a transaction makes, call it once that
+has committed. auth's store is no part of the app's transaction: a password set
+in one that then fails stays.
+
 - `secret` is at least 32 bytes; rotate with `secret_previous`, then
   `Rekey`. `cookie.insecure` is for development only.
 - Without `WithPolicy` every user gets `Policy{TrustDevices: true}`: no

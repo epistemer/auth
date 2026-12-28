@@ -96,6 +96,9 @@ estimate, or is noted as otherwise.
 - A hint is also ranked by its words of three letters or more, and its
   words joined (`Red Hat` gives `redhat`). A hint's word is matched before a
   listed word, so a tie in cost keeps the hint, a better reason.
+- Every hint's rank is 1. zxcvbn ranks them in the order given, so each one more
+  made those after it dearer to guess, and could let a password through that
+  holds the user's name.
 - Years match 1900 to 2099. zxcvbn's pattern stopped at 2019, so a 2024
   counted as four random digits.
 - Capitals are judged by Unicode, where zxcvbn knows only A to Z.
@@ -133,6 +136,16 @@ however cheap the pieces: `Summer2024!!`, `abcdef123456!` and
 `baseball!football` all score 3. At 4 they fail, while `orange tiger 47`,
 `purple-monkey-dishwasher` and any 12 random characters pass. The range is 3
 to 4; going below 3 is a looser rule and is epistemer's to decide.
+
+### The search is exact
+
+zxcvbn drops a part of a covering when another of no more pieces has fewer
+guesses so far, the 10,000<sup>n-1</sup> included. What follows multiplies the
+product of the guesses and not that sum, so a part it drops can be the start of
+the cheapest covering. Here a part is dropped only when another of no more
+pieces has no larger product, which nothing that follows can turn around
+(2026-12-28). An estimate is never higher than zxcvbn's, and one more hint or
+word never raises it, which `SetHashedPassword` counts on (A54).
 
 ## Consequences
 

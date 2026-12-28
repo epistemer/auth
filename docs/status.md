@@ -3,6 +3,84 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-28: more hints make no password dearer to guess (A54)
+
+- **Found by the third look at A54 (#71),** proved with a failing test, then
+  fixed. None was released. `HashPassword` with one hint more than the user's
+  own judged a password as good that `SetPassword` refuses, and
+  `SetHashedPassword` set it.
+- **How it got in:** zxcvbn's search for the cheapest way to cover a password
+  drops a part that is dearer so far. What follows multiplies one side of the
+  sum and not the other, so the part it kept can end up the dearer one. The
+  port took that over, where it was harmless: a password was only ever judged
+  once. A54 judges it with two lists of hints and counts on more of them letting
+  no more through.
+- **Why nothing caught it:** that the search isn't exact was known after the fix
+  below, and left, as the score never changed in a million tries. Those tries had
+  one word and a few symbols, and it takes three pieces. A known gap was measured
+  where it is smallest.
+- **Now:** the search keeps every part that can still win, so it is exact.
+  `TestNoCoveringIsCheaper` holds it against trying every covering, and
+  `TestAHashedPasswordIsJudgedAsSetPasswordJudges` has the case. 130,000 more
+  passwords of several pieces, each with and without more hints, found none.
+- **For an app:** a few passwords of three pieces or more are refused now that
+  passed before, by `CheckPassword` too. It costs the same time.
+- **Next:** a look at this fix, then a tag of the root module.
+
+## 2026-12-27: one reading of a hint, for judging and for comparing (A54)
+
+- **Found by the second look at A54 (#71),** each proved with a failing test,
+  then fixed. None was released. `SetHashedPassword` compared hints in a way of
+  its own, so it took two for one that a password is judged by differently:
+  - with a space at an end, a hint wasn't matched whole (`Al Li `), and a password
+    that holds a name of two short words was set;
+  - a hint over 1024 bytes was dropped or cut before it was put into NFKC and
+    trimmed, and compared after. So a name behind a thousand spaces, or in letters
+    of full width, wasn't judged at all, and counted as judged.
+- **Found beside them:** a hint's place in the list set how soon an attacker was
+  thought to try it, as in zxcvbn. An app that gives more hints than the name and
+  the addresses made the user's own name dearer to guess, so a password passed
+  that `SetPassword` refuses.
+- **How they got in:** the first fix below wrote down which differences judging
+  overlooks, and wrote them a second time, next to the comparison. Judging itself
+  read a hint in two places, each with its own order of steps and its own answer
+  to a long one.
+- **Why nothing caught them:** the tests put one form of a hint beside another,
+  and never one that is long, or a password that only the estimate refuses.
+- **Now:** `password.ReadHint` reads a hint, once, and judging sees nothing else of
+  it. `SetHashedPassword` compares what it returns. Every hint is an attacker's
+  first guess (ADR 0006). `TestAHashedPasswordIsJudgedAsSetPasswordJudges` has the
+  five cases, and `TestMoreHintsLetNoMoreThrough` tries thousands of passwords.
+- **For an app:** a few passwords that hold a name or an address are refused now
+  that passed before, by `CheckPassword` too.
+- **Next:** done; see the entry above.
+
+## 2026-12-27: `SetHashedPassword` refuses what `SetPassword` would (A54)
+
+- **Found by the review of A54 (#71),** each proved with a failing test, then
+  fixed. None was released:
+  - a phone number given to `HashPassword` in other groups than the `Directory`
+    has counted as the same, but its groups are what a password is judged
+    by, so one that held the number was set;
+  - a password judged before an admin asked for longer or better ones, or by
+    another `Auth`, was set all the same;
+  - one `HashedPassword` could be set for two users, who then had one salt.
+- **How they got in:** A54 cut `SetPassword` in two and asked what the second half
+  needs to know about the user. What the first half knew besides (the settings,
+  the `Auth`, that a hash is made for one) wasn't written down as something that
+  has to still hold. The comparison took the rule for counting tries by address,
+  where grouping means nothing, in place of the one that judging uses.
+- **Why nothing caught them:** the tests gave the hints right or left one out. The
+  one with a phone in another form asserted that it was accepted. No test put
+  the two halves beside `SetPassword` with the same password.
+- **Now:** `TestAHashedPasswordIsJudgedAsSetPasswordJudges` does, and
+  `TestAHashedPasswordIsForWhatItWasJudgedFor` changes what it was judged by.
+- **For an app:** give each address as the `Directory` will. Another form is an
+  error of the app's, and nothing is set.
+- **Decided for you:** a new year between the two halves is let through. It only
+  changes which years are guessed first.
+- **Next:** done; see the entry above.
+
 ## 2026-12-26: a user's address that changes (A55)
 
 - **Asked by you:** "Add both to auth" (2026-12-26): a code is refused once its
@@ -36,9 +114,27 @@ taken for you, what's next, and what's waiting on you.
   and none for this event. Every test's directory kept its addresses still, so
   none could fail. `moves` in `changed_test.go` changes one, for the flows to
   come.
-- **Next:** the review by Gemini, then a tag of the root module: v0.14.0, unless
-  #69 and #71 (A53, A54) are released first. The nested modules don't change.
+- **Next:** the review by Gemini, then a tag of the root module: v0.14.0, with
+  A54 (#71). A53 (#69) was dropped. The nested modules don't change.
 - **Waiting on you:** nothing.
+
+## 2026-12-25: a password hashed before the lock (A54)
+
+- **Found by** a review of an app that sets a new member's password in the
+  transaction that makes them: it hashed while it held its lock on the staff.
+- **Landed:** `HashPassword` and `SetHashedPassword`, the two halves of
+  `SetPassword`, which is made of them now.
+- **Tests:** `hashed_test.go`: the same refusals, a change that ends the sessions
+  and sends the notice, what prints, and a password that was judged without the
+  user's name or phone, or never.
+- **How it got in:** `SetPassword` was made for seeding and admin tools, where
+  nobody waits for it.
+- **Decided by you (2026-12-26):** locked, and on its own. A53 (`With`, #69) is
+  dropped: a message for something that a transaction records goes out from a
+  job that the transaction queues, which starts the recovery itself.
+- **What it doesn't do:** the `Directory` has to find the user, so a member that a
+  transaction makes gets the password once that has committed.
+- **Next:** a review by Gemini, then a tag of the root module.
 
 ## 2026-12-25: v0.13.0 and authschema/v0.5.0
 

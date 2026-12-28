@@ -71,6 +71,7 @@ of `go doc -all` against §4's declarations, then each field list and the
 | Identifier | Interface | Checked |
 |---|---|---|
 | `CheckPassword`, `SetPassword` | A3's strength rules; setting ends sessions | `TestPasswords`, `TestAcceptPasswords`, `TestSetPasswordEndsSessions` |
+| `HashPassword`, `SetHashedPassword`, `HashedPassword` | A54; the two halves of `SetPassword`: what one refuses, the other does | `TestHashedPassword`, `TestAHashedPasswordIsJudgedAgainstItsUser`, `TestAHashedPasswordIsJudgedAsSetPasswordJudges`, `TestAHashedPasswordIsForWhatItWasJudgedFor` |
 | `Invite` | an invitation token | `TestInviteAccept`, `TestInviteNotSent` |
 | `Factors`, `FactorInfo`, `RemoveFactor`, `ResetFactors` | A15 | `TestFactors`, `TestRecoveryCodesAndFactors`, `TestEnrollRecheckedInTransaction` |
 | `DeleteUser` | everything auth holds for the user (A19) | `TestDeleteUser` |

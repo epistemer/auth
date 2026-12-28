@@ -199,7 +199,7 @@ func TestDictionaryMatch(t *testing.T) {
 	for _, m := range jd.omnimatch([]rune("foobar")) {
 		if m.pattern == dictionary && m.list == userList && !m.reversed && m.sub == nil {
 			users = append(users, string(m.token))
-			if want := map[string]int{"foo": 1, "bar": 2}[m.word]; m.rank != want {
+			if m.rank != 1 { // whichever comes first
 				t.Errorf("%s: rank %d", m.word, m.rank)
 			}
 		}
@@ -222,7 +222,7 @@ func testJudge(words map[string]int) *judge {
 		c.words[w] = entry{0, r}
 		c.maxLen = max(c.maxLen, len(w))
 	}
-	return &judge{c: c, user: map[string]int{}, year: 2026}
+	return &judge{c: c, user: map[string]bool{}, year: 2026}
 }
 
 func TestReverseMatch(t *testing.T) {
@@ -437,6 +437,59 @@ func TestKnownEstimates(t *testing.T) {
 			t.Errorf("%q: log10 %.3f score %d", c.pw, math.Log10(e.guesses), e.score())
 		}
 	}
+}
+
+// The covering is the cheapest there is, by trying every one. zxcvbn's own search
+// drops one that is dearer so far and gets cheaper with what follows.
+func TestNoCoveringIsCheaper(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	parts := []string{"B4SEBALL", "must4ng", "PASSWORD", "monkey", "Dr4gon", "1/2/29", "2/3/1729", "qwerty", "aaaa", "abcd", "2025", "x", "7#", "sara", "LoVe"}
+	hints := []string{"baseballmustang", "yeknomdrowssap", "monkey12", "aras"}
+	for range 3000 {
+		var pw string
+		for range 2 + r.IntN(3) {
+			pw += parts[r.IntN(len(parts))]
+		}
+		if len(pw) > 18 {
+			pw = pw[:18]
+		}
+		jd := newJudge(2026, hints[:r.IntN(len(hints)+1)])
+		whole := []rune(pw)
+		ms := jd.omnimatch(whole)
+		got, want := jd.cheapest(whole, ms).guesses, jd.tryEvery(whole, ms)
+		if math.Abs(got-want) > want*1e-9 {
+			t.Fatalf("%q: %g guesses, and a covering has %g", pw, got, want)
+		}
+	}
+}
+
+// tryEvery is cheapest by going through each covering of pw.
+func (jd *judge) tryEvery(pw []rune, ms []*match) float64 {
+	n, best := len(pw), math.Inf(1)
+	byStart := make([][]*match, n)
+	for _, m := range ms {
+		byStart[m.i] = append(byStart[m.i], m)
+	}
+	for i := range n {
+		for j := i; j < n; j++ {
+			byStart[i] = append(byStart[i], &match{pattern: bruteforce, i: i, j: j, token: pw[i : j+1]})
+		}
+	}
+	var from func(at, l int, pi float64)
+	from = func(at, l int, pi float64) {
+		if factorial(l)*pi >= best {
+			return
+		}
+		if at == n {
+			best = min(best, factorial(l)*pi+math.Pow(minGuessesBeforeGrowth, float64(l-1)))
+			return
+		}
+		for _, m := range byStart[at] {
+			from(m.j+1, l+1, pi*jd.guesses(m, n))
+		}
+	}
+	from(0, 0, 1)
+	return best
 }
 
 // Check reads at most maxJudged characters, so the slowest input of the

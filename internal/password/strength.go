@@ -18,8 +18,6 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
-
-	"golang.org/x/text/unicode/norm"
 )
 
 // maxJudged is how many characters of a password the estimator reads, as
@@ -172,32 +170,27 @@ type match struct {
 // judge holds what one estimate needs besides the password.
 type judge struct {
 	c       *corpus
-	user    map[string]int // the hints, ranked in the order given
+	user    map[string]bool // the hints
 	userMax int
 	year    int // the reference year: dates near it are guessed first
 }
 
+// newJudge takes hints that ReadHint read.
 func newJudge(year int, hints []string) *judge {
-	j := &judge{c: load(), user: map[string]int{}, year: year}
+	j := &judge{c: load(), user: map[string]bool{}, year: year}
 	add := func(w string) {
 		if w == "" {
 			return
 		}
-		if _, ok := j.user[w]; !ok {
-			j.user[w] = len(j.user) + 1
-			j.userMax = max(j.userMax, utf8.RuneCountInString(w))
-		}
+		j.user[w] = true
+		j.userMax = max(j.userMax, utf8.RuneCountInString(w))
 	}
-	// zxcvbn ranks each hint whole. A login or an address whole rarely
-	// appears in a password, so its words are ranked too, and joined: "Red
+	// zxcvbn takes each hint whole. A login or an address whole rarely
+	// appears in a password, so its words are taken too, and joined: "Red
 	// Hat" gives red hat, red, hat and redhat.
 	for _, h := range hints {
-		if len(h) > MaxInput {
-			h = strings.ToValidUTF8(h[:MaxInput], "")
-		}
-		n := norm.NFKC.String(h)
-		add(string(lowerRunes([]rune(n))))
-		ws := words(n, 1)
+		add(h)
+		ws := words(h, 1)
 		for _, w := range ws {
 			if utf8.RuneCountInString(w) >= 3 {
 				add(w)
@@ -247,7 +240,9 @@ const (
 // cheapest finds the covering of pw with the fewest guesses, where a
 // covering of l matches costs l! times the product of their guesses, plus
 // minGuessesBeforeGrowth^(l-1): the attacker tries every order of the
-// pieces, and shorter coverings first. It is zxcvbn's dynamic programme.
+// pieces, and shorter coverings first. It is zxcvbn's dynamic programme but for
+// what it drops on the way (ADR 0006), so one more match never makes a password
+// dearer.
 func (jd *judge) cheapest(pw []rune, ms []*match) estimate {
 	n := len(pw)
 	if n == 0 {
@@ -260,8 +255,10 @@ func (jd *judge) cheapest(pw []rune, ms []*match) estimate {
 	for _, l := range byEnd {
 		slices.SortStableFunc(l, func(a, b *match) int { return a.i - b.i })
 	}
-	// best[k][l] is the cheapest covering of pw[:k+1] by l matches, kept
-	// only while no covering by l or fewer is cheaper.
+	// best[k][l] is the covering of pw[:k+1] by l matches with the smallest
+	// product, kept only while l or fewer matches have none as small. Whatever
+	// follows multiplies the product, so the guesses of a part say nothing of
+	// which one ends up the cheapest.
 	type cell struct {
 		m     *match
 		pi, g float64
@@ -286,7 +283,7 @@ func (jd *judge) cheapest(pw []rune, ms []*match) estimate {
 		}
 		g := finite(factorial(l)*pi + math.Pow(minGuessesBeforeGrowth, float64(l-1)))
 		for cl, c := range best[k] {
-			if cl <= l && c.g <= g {
+			if cl <= l && c.pi <= pi {
 				return
 			}
 		}

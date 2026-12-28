@@ -6,16 +6,29 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Amendment A55, in the root module.
+Amendments A54 and A55, in the root module.
 
 ### Added
+
+- `HashPassword`, `SetHashedPassword` and `HashedPassword` (A54): the slow half
+  of `SetPassword`, done before the app takes a lock or makes the user.
 - `(*Auth).AddressChanged(ctx, id, keep)` (A55): for an app to call when a user's
   email or phone changes. In one transaction it ends the user's sessions but
   `keep`, forgets the devices and cancels every flow, link and invitation under
   way. Events: `address.changed`, and `session.ended` and `device.removed` with
   reason `address_changed`.
 
+### Changed
+
+- Every hint of `CheckPassword` counts as an attacker's first guess, whatever its
+  place in the list, and one over 1024 bytes is judged by its first 1024. A few
+  passwords that hold a hint are refused now that passed before.
+- The estimate of a password's guesses is the cheapest covering there is. The
+  search left some out, so a few passwords of three pieces or more are refused
+  now that passed before.
+
 ### Security
+
 - A code, a recovery link or an invitation is refused once the address it was
   sent to is no longer the user's (A55), as an expired one is, and a flow already
   past it can't set a password or make a session. Nothing to change in an app.

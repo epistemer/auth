@@ -36,9 +36,11 @@ func (jd *judge) dictionaryMatch(pw, lookup []rune) []*match {
 		for j := i; j < len(lookup) && j-i < longest; j++ {
 			w := string(lookup[i : j+1])
 			// A hint first: between two matches of equal cost the covering
-			// keeps the first, and a hint's word is the better reason.
-			if r, ok := jd.user[w]; ok {
-				ms = append(ms, &match{pattern: dictionary, i: i, j: j, token: pw[i : j+1], word: w, list: userList, rank: r})
+			// keeps the first, and a hint's word is the better reason. Every
+			// hint is an attacker's first guess: zxcvbn ranks them in the
+			// order given, so one more hint could let a password through.
+			if jd.user[w] {
+				ms = append(ms, &match{pattern: dictionary, i: i, j: j, token: pw[i : j+1], word: w, list: userList, rank: 1})
 			}
 			if e, ok := jd.c.words[w]; ok {
 				ms = append(ms, &match{pattern: dictionary, i: i, j: j, token: pw[i : j+1], word: w, list: e.list, rank: e.rank})

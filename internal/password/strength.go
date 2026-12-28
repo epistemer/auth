@@ -240,7 +240,9 @@ const (
 // cheapest finds the covering of pw with the fewest guesses, where a
 // covering of l matches costs l! times the product of their guesses, plus
 // minGuessesBeforeGrowth^(l-1): the attacker tries every order of the
-// pieces, and shorter coverings first. It is zxcvbn's dynamic programme.
+// pieces, and shorter coverings first. It is zxcvbn's dynamic programme but for
+// what it drops on the way (ADR 0006), so one more match never makes a password
+// dearer.
 func (jd *judge) cheapest(pw []rune, ms []*match) estimate {
 	n := len(pw)
 	if n == 0 {
@@ -253,8 +255,10 @@ func (jd *judge) cheapest(pw []rune, ms []*match) estimate {
 	for _, l := range byEnd {
 		slices.SortStableFunc(l, func(a, b *match) int { return a.i - b.i })
 	}
-	// best[k][l] is the cheapest covering of pw[:k+1] by l matches, kept
-	// only while no covering by l or fewer is cheaper.
+	// best[k][l] is the covering of pw[:k+1] by l matches with the smallest
+	// product, kept only while l or fewer matches have none as small. Whatever
+	// follows multiplies the product, so the guesses of a part say nothing of
+	// which one ends up the cheapest.
 	type cell struct {
 		m     *match
 		pi, g float64
@@ -279,7 +283,7 @@ func (jd *judge) cheapest(pw []rune, ms []*match) estimate {
 		}
 		g := finite(factorial(l)*pi + math.Pow(minGuessesBeforeGrowth, float64(l-1)))
 		for cl, c := range best[k] {
-			if cl <= l && c.g <= g {
+			if cl <= l && c.pi <= pi {
 				return
 			}
 		}

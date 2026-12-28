@@ -34,6 +34,9 @@ Amendments A54, A55, A56 and A57, in the root module.
 - Every hint of `CheckPassword` counts as an attacker's first guess, whatever its
   place in the list, and one over 1024 bytes is judged by its first 1024. A few
   passwords that hold a hint are refused now that passed before.
+- The estimate of a password's guesses is the cheapest covering there is. The
+  search left some out, so a few passwords of three pieces or more are refused
+  now that passed before.
 
 ### Security
 

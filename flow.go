@@ -198,8 +198,10 @@ func Remember() FinishOption { return func(o *finishOptions) { o.remember = true
 
 // RememberDevice registers the device in a SignIn or StepUp that proved a
 // second method (§5.7.5); in any other flow it does nothing. Result carries
-// its token, which the cookie carrier keeps in a cookie of its own.
+// its token, which the cookie carrier keeps in a cookie of its own. The label
+// is cleaned as FactorLabel's is (A57).
 func RememberDevice(label string) FinishOption {
+	label = cleanLabel(label)
 	return func(o *finishOptions) { o.device = &label }
 }
 
@@ -540,6 +542,26 @@ func countsAsSecond(m string, enrolled []string) bool {
 		return false
 	}
 	return len(enrolled) == 0 || slices.Contains(enrolled, m) || m == MethodRecoveryCode
+}
+
+// newestProofs are the proofs a session keeps when it has had and a step-up
+// made some more: one a method, the newest, in the order they came. A proof
+// that says Verified is kept apart from one that doesn't, so an old one
+// neither lends its mark to a new one nor goes for it (A57). A proof later
+// than now, from before the clock was set back, gives way to a new one.
+func newestProofs(had, made []*storepb.Factor, now time.Time) []*storepb.Factor {
+	var out []*storepb.Factor
+	for _, f := range slices.Concat(had, made) {
+		i := slices.IndexFunc(out, func(p *storepb.Factor) bool { return p.Method == f.Method && p.Verified == f.Verified })
+		if i >= 0 {
+			if out[i].At > f.At && out[i].At <= now.UnixNano() {
+				continue
+			}
+			out = slices.Delete(out, i, i+1)
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // twoFactors reports whether proofs hold a first method and a second
@@ -1219,7 +1241,7 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 			sess.Generation++
 		}
 		sess.Verified = sess.Verified || two
-		sess.Factors = append(sess.Factors, proofs...)
+		sess.Factors = newestProofs(sess.Factors, proofs, a.now())
 		sess.Claims = claims
 		// A Confirm leaves its one confirmation, replacing an earlier one
 		// (§5.16.2).
@@ -1234,7 +1256,7 @@ func (a *Auth) finishStepUp(ctx context.Context, hash []byte, rec *storepb.Flow,
 		if err != nil {
 			return err
 		}
-		if o.device != nil && cur == nil && slices.ContainsFunc(proofs, func(p *storepb.Factor) bool { return countsAsSecond(p.Method, enrolled) }) && a.twoFactors(sess.Factors, enrolled) {
+		if o.device != nil && cur == nil && slices.ContainsFunc(proofs, func(p *storepb.Factor) bool { return countsAsSecond(p.Method, enrolled) }) && two {
 			t, nd, err := a.registerDevice(tx, u.ID, *o.device)
 			if err != nil {
 				return err

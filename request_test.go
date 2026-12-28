@@ -720,3 +720,46 @@ func TestTouchErrorIsNoSession(t *testing.T) {
 		t.Errorf("a failed write of Seen: %d", w.Code)
 	}
 }
+
+// A57: a client's name is cut at 256 bytes, on a whole letter, and control characters and bytes
+// that are no text are dropped, from a request and from WithClient alike.
+func TestAClientsNameIsCut(t *testing.T) {
+	for in, want := range map[string]string{
+		"Mozilla/5.0 (X11; Linux)":             "Mozilla/5.0 (X11; Linux)",
+		"":                                     "",
+		"a\tb\x7f\xffc":                        "abc",
+		strings.Repeat("x", 1<<20):             strings.Repeat("x", 256),
+		strings.Repeat("x", 255) + "\u00e9y":   strings.Repeat("x", 255),
+		strings.Repeat("x", 254) + "\u00e9y":   strings.Repeat("x", 254) + "\u00e9",
+		strings.Repeat("\x01", 300) + "a tail": "a tail",
+	} {
+		if got := clientFrom(WithClient(t.Context(), Client{UserAgent: in})).UserAgent; got != want {
+			t.Errorf("WithClient(%.20q, %d bytes): %.20q, %d bytes", in, len(in), got, len(got))
+		}
+		k := newKit(t, WithPolicy(allowUnverified))
+		k.addUser(t, "sara", User{ID: "u1", Name: "sara"}, goodPassword)
+		var got *Session
+		h := k.Load(Cookie())(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			f, err := k.SignIn(r.Context(), "sara", Cookie())
+			if err == nil {
+				f, err = k.Prove(r.Context(), f.Token, Password(goodPassword))
+			}
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			res, err := k.Finish(r.Context(), f.Token)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			got = res.Session
+		}))
+		r := httptest.NewRequest(http.MethodPost, "/sign-in", nil)
+		r.Header.Set("User-Agent", in)
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		if got == nil || got.Client.UserAgent != want {
+			t.Errorf("a request's (%.20q, %d bytes): %+v", in, len(in), got)
+		}
+	}
+}

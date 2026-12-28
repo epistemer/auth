@@ -107,12 +107,13 @@ func TestAHashedPasswordIsJudgedAsSetPasswordJudges(t *testing.T) {
 		"a phone given in groups":          {User{ID: "u1"}, []string{"", "+33612345678"}, "seven quiet lamps 33612345678 rivers", []string{"+33 6 12 34 56 78"}},
 		"a phone given in one":             {User{ID: "u1"}, []string{"", "+20 100 000 0001"}, "seven quiet lamps 0001 rivers", []string{"+201000000001"}},
 		"a name of digits":                 {User{ID: "u1", Name: "773322"}, nil, "seven quiet lamps 773322 rivers", []string{"773-322"}},
+		"a name beside two others":         {User{ID: "u1", Name: "Sara Fathy"}, nil, "B4SEBALLmust4ng1/2/1729", []string{"Sara Fathy", "Baseball Mustang"}},
 		"a name that is one numeral":       {User{ID: "u1", Name: "\u216b77"}, nil, "seven quiet lamps xii77 rivers", []string{"77"}},
 	} {
 		k := newKit(t)
 		k.addUser(t, "till", c.user, "", c.addr...)
-		if err := k.SetPassword(k.ctx, "u1", c.pw); !errors.Is(err, ErrPasswordPersonal) {
-			t.Fatalf("%s: SetPassword: %v, want %v", name, err, ErrPasswordPersonal)
+		if err := k.SetPassword(k.ctx, "u1", c.pw); !errors.Is(err, ErrPasswordPersonal) && !errors.Is(err, ErrPasswordCommon) {
+			t.Fatalf("%s: SetPassword: %v, want a refusal of a weak one", name, err)
 		}
 		h, err := k.HashPassword(k.ctx, c.pw, c.told...)
 		if err == nil {

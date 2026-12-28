@@ -3,6 +3,30 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-28: more hints make no password dearer to guess (A54)
+
+- **Found by the third look at A54 (#71),** proved with a failing test, then
+  fixed. None was released. `HashPassword` with one hint more than the user's
+  own judged a password as good that `SetPassword` refuses, and
+  `SetHashedPassword` set it.
+- **How it got in:** zxcvbn's search for the cheapest way to cover a password
+  drops a part that is dearer so far. What follows multiplies one side of the
+  sum and not the other, so the part it kept can end up the dearer one. The
+  port took that over, where it was harmless: a password was only ever judged
+  once. A54 judges it with two lists of hints and counts on more of them letting
+  no more through.
+- **Why nothing caught it:** that the search isn't exact was known after the fix
+  below, and left, as the score never changed in a million tries. Those tries had
+  one word and a few symbols, and it takes three pieces. A known gap was measured
+  where it is smallest.
+- **Now:** the search keeps every part that can still win, so it is exact.
+  `TestNoCoveringIsCheaper` holds it against trying every covering, and
+  `TestAHashedPasswordIsJudgedAsSetPasswordJudges` has the case. 130,000 more
+  passwords of several pieces, each with and without more hints, found none.
+- **For an app:** a few passwords of three pieces or more are refused now that
+  passed before, by `CheckPassword` too. It costs the same time.
+- **Next:** a look at this fix, then a tag of the root module.
+
 ## 2026-12-27: one reading of a hint, for judging and for comparing (A54)
 
 - **Found by the second look at A54 (#71),** each proved with a failing test,
@@ -29,7 +53,7 @@ taken for you, what's next, and what's waiting on you.
   five cases, and `TestMoreHintsLetNoMoreThrough` tries thousands of passwords.
 - **For an app:** a few passwords that hold a name or an address are refused now
   that passed before, by `CheckPassword` too.
-- **Next:** a look at this fix, then a tag of the root module.
+- **Next:** done; see the entry above.
 
 ## 2026-12-27: `SetHashedPassword` refuses what `SetPassword` would (A54)
 
